@@ -28,7 +28,6 @@ function appendQuadSegment(
     const rightLat = centerOffsetM + halfLineWidthM;
 
     const getY = (lat: number): number => {
-      // Follow road surface parabolic crown profile smoothly so edges never dip below asphalt
       const hw = Math.max(0.5, s.width * 0.5);
       const u = Math.min(1, Math.abs(lat) / hw);
       const crownOffset = 0.04 * (1 - u * u);
@@ -50,7 +49,6 @@ function appendQuadSegment(
   pushSamplePair(a);
   pushSamplePair(b);
 
-  // Winding: (0=currL, 1=currR, 2=nextL), (1=currR, 3=nextR, 2=nextL) -> +Y upward
   acc.indices.push(
     baseIndex,
     baseIndex + 1,
@@ -74,136 +72,144 @@ function buildGeometryFromAccumulator(acc: QuadStripAccumulator): THREE.BufferGe
 
 export class RoadMarkings {
   public readonly group = new THREE.Group();
-  private whiteReflectors: THREE.InstancedMesh | null = null;
-  private amberReflectors: THREE.InstancedMesh | null = null;
+  private readonly chunkGroups = new Map<number, THREE.Group>();
+  private readonly whiteReflectorsByChunk: THREE.InstancedMesh[] = [];
+  private readonly amberReflectorsByChunk: THREE.InstancedMesh[] = [];
 
   constructor(roadPath: RoadPath, materials: RoadMaterial, enableReflectors: boolean) {
     this.group.name = 'HimalayanRoadMarkings';
-    this.buildMarkingMeshes(roadPath, materials);
-    this.buildReflectors(roadPath, materials, enableReflectors);
+    this.buildPerChunkMarkings(roadPath, materials, enableReflectors);
   }
 
-  private buildMarkingMeshes(roadPath: RoadPath, materials: RoadMaterial): void {
-    const whiteAcc = createAccumulator();
-    const amberAcc = createAccumulator();
-
+  private buildPerChunkMarkings(
+    roadPath: RoadPath,
+    materials: RoadMaterial,
+    enableReflectors: boolean,
+  ): void {
     const edgeLineHalfWidth = 0.065;
     const centerLineHalfWidth = 0.065;
     const lift = 0.022;
     const dashPeriod = 10.0;
     const dashLength = 4.2;
-
-    for (let i = 0; i < roadPath.samples.length - 1; i++) {
-      const a = roadPath.samples[i]!;
-      const b = roadPath.samples[i + 1]!;
-      const halfW = a.width * 0.5;
-      const edgeOffset = halfW - 0.28;
-
-      // Continuous white edge lines on left & right shoulders
-      appendQuadSegment(whiteAcc, a, b, -edgeOffset, edgeLineHalfWidth, lift);
-      appendQuadSegment(whiteAcc, a, b, edgeOffset, edgeLineHalfWidth, lift);
-
-      // Solid amber double-strip on sharp curves & hairpins; dashed white centerline elsewhere
-      if (a.isCurve || a.isHairpin || b.isCurve || b.isHairpin) {
-        appendQuadSegment(amberAcc, a, b, -0.1, 0.05, lift + 0.002);
-        appendQuadSegment(amberAcc, a, b, 0.1, 0.05, lift + 0.002);
-      } else {
-        const phase = a.distance % dashPeriod;
-        if (phase < dashLength) {
-          appendQuadSegment(whiteAcc, a, b, 0, centerLineHalfWidth, lift + 0.002);
-        }
-      }
-    }
-
-    const whiteGeo = buildGeometryFromAccumulator(whiteAcc);
-    if (whiteGeo) {
-      const mesh = new THREE.Mesh(whiteGeo, materials.markingWhiteMaterial);
-      mesh.name = 'RoadMarkingsWhite';
-      mesh.receiveShadow = true;
-      this.group.add(mesh);
-    }
-
-    const amberGeo = buildGeometryFromAccumulator(amberAcc);
-    if (amberGeo) {
-      const mesh = new THREE.Mesh(amberGeo, materials.markingAmberMaterial);
-      mesh.name = 'RoadMarkingsAmber';
-      mesh.receiveShadow = true;
-      this.group.add(mesh);
-    }
-  }
-
-  private buildReflectors(
-    roadPath: RoadPath,
-    materials: RoadMaterial,
-    enableReflectors: boolean,
-  ): void {
     const studGeo = new THREE.BoxGeometry(0.14, 0.045, 0.18);
-    const whiteMatrices: THREE.Matrix4[] = [];
-    const amberMatrices: THREE.Matrix4[] = [];
-
     const dummy = new THREE.Object3D();
-    let lastPlacedDist = -100;
 
-    for (let i = 0; i < roadPath.samples.length; i++) {
-      const s = roadPath.samples[i]!;
-      const step = s.isCurve || s.isHairpin ? 12 : 24;
-      if (s.distance - lastPlacedDist < step) continue;
-      lastPlacedDist = s.distance;
+    let totalStuds = 0;
 
-      const edgeLat = s.width * 0.5 - 0.14;
-      const yaw = Math.atan2(s.tx, s.tz);
+    for (const chunk of roadPath.chunks) {
+      const cGroup = new THREE.Group();
+      cGroup.name = `RoadMarkingsChunk-${chunk.index}`;
 
-      for (const side of [-1, 1] as const) {
-        dummy.position.set(
-          s.x + s.rx * edgeLat * side,
-          s.surfaceY + 0.02,
-          s.z + s.rz * edgeLat * side,
-        );
-        dummy.rotation.set(0, yaw, 0);
-        dummy.updateMatrix();
-        if (s.isHairpin || s.isCurve) {
-          amberMatrices.push(dummy.matrix.clone());
+      const whiteAcc = createAccumulator();
+      const amberAcc = createAccumulator();
+      const whiteMatrices: THREE.Matrix4[] = [];
+      const amberMatrices: THREE.Matrix4[] = [];
+      let lastPlacedDist = -100;
+
+      for (let i = chunk.sampleStart; i < chunk.sampleEnd; i++) {
+        const a = roadPath.samples[i];
+        const b = roadPath.samples[i + 1];
+        if (!a || !b) continue;
+
+        const halfW = a.width * 0.5;
+        const edgeOffset = halfW - 0.28;
+        appendQuadSegment(whiteAcc, a, b, -edgeOffset, edgeLineHalfWidth, lift);
+        appendQuadSegment(whiteAcc, a, b, edgeOffset, edgeLineHalfWidth, lift);
+
+        if (a.isCurve || a.isHairpin || b.isCurve || b.isHairpin) {
+          appendQuadSegment(amberAcc, a, b, -0.1, 0.05, lift + 0.002);
+          appendQuadSegment(amberAcc, a, b, 0.1, 0.05, lift + 0.002);
         } else {
-          whiteMatrices.push(dummy.matrix.clone());
+          const phase = a.distance % dashPeriod;
+          if (phase < dashLength) {
+            appendQuadSegment(whiteAcc, a, b, 0, centerLineHalfWidth, lift + 0.002);
+          }
+        }
+
+        const step = a.isCurve || a.isHairpin ? 12 : 24;
+        if (a.distance - lastPlacedDist >= step) {
+          lastPlacedDist = a.distance;
+          const edgeLat = a.width * 0.5 - 0.14;
+          const yaw = Math.atan2(a.tx, a.tz);
+          for (const side of [-1, 1] as const) {
+            dummy.position.set(
+              a.x + a.rx * edgeLat * side,
+              a.surfaceY + 0.02,
+              a.z + a.rz * edgeLat * side,
+            );
+            dummy.rotation.set(0, yaw, 0);
+            dummy.updateMatrix();
+            if (a.isHairpin || a.isCurve) {
+              amberMatrices.push(dummy.matrix.clone());
+            } else {
+              whiteMatrices.push(dummy.matrix.clone());
+            }
+          }
         }
       }
+
+      const whiteGeo = buildGeometryFromAccumulator(whiteAcc);
+      if (whiteGeo) {
+        const mesh = new THREE.Mesh(whiteGeo, materials.markingWhiteMaterial);
+        mesh.name = `RoadMarkingsWhite-${chunk.index}`;
+        mesh.receiveShadow = true;
+        cGroup.add(mesh);
+      }
+
+      const amberGeo = buildGeometryFromAccumulator(amberAcc);
+      if (amberGeo) {
+        const mesh = new THREE.Mesh(amberGeo, materials.markingAmberMaterial);
+        mesh.name = `RoadMarkingsAmber-${chunk.index}`;
+        mesh.receiveShadow = true;
+        cGroup.add(mesh);
+      }
+
+      if (whiteMatrices.length > 0) {
+        totalStuds += whiteMatrices.length;
+        const inst = new THREE.InstancedMesh(
+          studGeo,
+          materials.reflectorWhiteMaterial,
+          whiteMatrices.length,
+        );
+        inst.name = `RoadReflectorsWhite-${chunk.index}`;
+        whiteMatrices.forEach((m, idx) => inst.setMatrixAt(idx, m));
+        inst.instanceMatrix.needsUpdate = true;
+        inst.visible = enableReflectors;
+        this.whiteReflectorsByChunk.push(inst);
+        cGroup.add(inst);
+      }
+
+      if (amberMatrices.length > 0) {
+        totalStuds += amberMatrices.length;
+        const inst = new THREE.InstancedMesh(
+          studGeo,
+          materials.reflectorAmberMaterial,
+          amberMatrices.length,
+        );
+        inst.name = `RoadReflectorsAmber-${chunk.index}`;
+        amberMatrices.forEach((m, idx) => inst.setMatrixAt(idx, m));
+        inst.instanceMatrix.needsUpdate = true;
+        inst.visible = enableReflectors;
+        this.amberReflectorsByChunk.push(inst);
+        cGroup.add(inst);
+      }
+
+      this.chunkGroups.set(chunk.index, cGroup);
+      this.group.add(cGroup);
     }
 
-    if (whiteMatrices.length > 0) {
-      const inst = new THREE.InstancedMesh(
-        studGeo,
-        materials.reflectorWhiteMaterial,
-        whiteMatrices.length,
-      );
-      inst.name = 'RoadReflectorsWhite';
-      whiteMatrices.forEach((m, idx) => inst.setMatrixAt(idx, m));
-      inst.instanceMatrix.needsUpdate = true;
-      inst.visible = enableReflectors;
-      this.whiteReflectors = inst;
-      this.group.add(inst);
-    }
-
-    if (amberMatrices.length > 0) {
-      const inst = new THREE.InstancedMesh(
-        studGeo,
-        materials.reflectorAmberMaterial,
-        amberMatrices.length,
-      );
-      inst.name = 'RoadReflectorsAmber';
-      amberMatrices.forEach((m, idx) => inst.setMatrixAt(idx, m));
-      inst.instanceMatrix.needsUpdate = true;
-      inst.visible = enableReflectors;
-      this.amberReflectors = inst;
-      this.group.add(inst);
-    }
-
-    if (whiteMatrices.length === 0 && amberMatrices.length === 0) {
+    if (totalStuds === 0) {
       studGeo.dispose();
     }
   }
 
+  public setChunkVisible(chunkIndex: number, visible: boolean): void {
+    const cg = this.chunkGroups.get(chunkIndex);
+    if (cg) cg.visible = visible;
+  }
+
   public setReflectorsEnabled(enabled: boolean): void {
-    if (this.whiteReflectors) this.whiteReflectors.visible = enabled;
-    if (this.amberReflectors) this.amberReflectors.visible = enabled;
+    for (const inst of this.whiteReflectorsByChunk) inst.visible = enabled;
+    for (const inst of this.amberReflectorsByChunk) inst.visible = enabled;
   }
 }

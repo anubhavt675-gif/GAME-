@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { ResourceManager } from '@core/ResourceManager';
 import type { QualityProfile } from '@/types/graphics';
+import type { StructureExclusionZone } from '@world/buildings/HimalayanStructuresManager';
 import type { RoadSampler } from '@world/roads/RoadSampler';
 import type { TerrainSampler } from '@world/terrain/TerrainSampler';
 import {
@@ -32,9 +33,9 @@ const ROCK_SPECIES: readonly VegetationSpeciesId[] = [
 ];
 
 const TREE_CANONICAL_HEIGHT: Record<string, number> = {
-  pine_deodar_tall: 15.0,
-  pine_deodar_mid: 11.4,
-  pine_spruce_alpine: 9.6,
+  pine_deodar_tall: 15.2,
+  pine_deodar_mid: 11.6,
+  pine_spruce_alpine: 9.8,
 };
 
 export class VisualTestZoneManager {
@@ -81,6 +82,7 @@ export class VisualTestZoneManager {
     terrainSampler: TerrainSampler,
     roadSampler: RoadSampler,
     profile: QualityProfile,
+    exclusions: readonly StructureExclusionZone[] = [],
   ): Promise<void> {
     this.currentQuality = this.config.qualityMap[profile.preset];
 
@@ -90,13 +92,22 @@ export class VisualTestZoneManager {
     ]);
     this.assets = assets;
     this.assetsFromGlb = allFromGlb;
-    this.placement = VegetationPlacement.generate(this.config, terrainSampler, roadSampler);
+    this.placement = VegetationPlacement.generate(
+      this.config,
+      terrainSampler,
+      roadSampler,
+      exclusions,
+    );
 
     this.buildTreeBatches();
     this.buildStaticBatches();
     this.applyQuality(profile);
     scene.add(this.group);
     this.initialized = true;
+  }
+
+  public getLoadedAssets(): Map<LoadedSpeciesId, LoadedPrimitiveAsset[]> | null {
+    return this.assets;
   }
 
   private buildTreeBatches(): void {
@@ -129,7 +140,6 @@ export class VisualTestZoneManager {
       this.treeSpeciesMeshes.set(sp, instMeshes);
     }
 
-    // Shared LOD1 impostor billboard pool across all pines
     const lod1Cap = Math.max(1, this.placement.trees.length);
     const lod1Prims = this.assets.get('pine_deodar_lod1') ?? [];
     this.lod1Meshes = lod1Prims.map((prim) => {
@@ -213,11 +223,7 @@ export class VisualTestZoneManager {
           const nextCount = Math.floor(maxCap * ratio);
           mesh.count = nextCount;
           mesh.visible = nextCount > 0;
-          if (category === 'rock') {
-            mesh.castShadow = this.currentQuality.rockCastShadow;
-          } else {
-            mesh.castShadow = false;
-          }
+          mesh.castShadow = category === 'rock' && this.currentQuality.rockCastShadow;
           if (m === 0) shown += nextCount;
         }
       }
@@ -234,7 +240,6 @@ export class VisualTestZoneManager {
       }
     }
 
-    // Force immediate LOD rebuild with updated tree density & switch distance
     this.rebuildTreeLOD(
       this.lastLodCamPos.x === Number.POSITIVE_INFINITY ? new THREE.Vector3() : this.lastLodCamPos,
     );

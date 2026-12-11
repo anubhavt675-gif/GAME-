@@ -11,8 +11,8 @@ export const DEFAULT_TERRAIN_CONFIG: TerrainWorldConfig = {
     name: 'Himalayan Valley Base Camp',
     x: 0,
     z: 0,
-    flatRadius: 68,
-    blendRadius: 260,
+    flatRadius: 34,
+    blendRadius: 165,
     targetElevation: 76,
   },
 
@@ -85,7 +85,7 @@ export const DEFAULT_TERRAIN_CONFIG: TerrainWorldConfig = {
     HIGH: {
       viewRadiusChunks: 5,
       colliderRadiusChunks: 2,
-      lodSegments: [64, 32, 16, 8],
+      lodSegments: [48, 24, 12, 8],
       lodDistances: [360, 760, 1320, 1950],
       collisionSegments: 64,
       enableTriplanar: true,
@@ -96,7 +96,7 @@ export const DEFAULT_TERRAIN_CONFIG: TerrainWorldConfig = {
     ULTRA: {
       viewRadiusChunks: 5,
       colliderRadiusChunks: 2,
-      lodSegments: [80, 40, 20, 10],
+      lodSegments: [64, 32, 16, 8],
       lodDistances: [380, 860, 1480, 2150],
       collisionSegments: 64,
       enableTriplanar: true,

@@ -5,7 +5,7 @@ export class LightingManager {
   public readonly sunLight: THREE.DirectionalLight;
   public readonly hemiLight: THREE.HemisphereLight;
   public readonly ambientLight: THREE.AmbientLight;
-  public readonly sunDirection = new THREE.Vector3(0.68, 0.44, 0.58).normalize();
+  public readonly sunDirection = new THREE.Vector3(0.62, 0.46, 0.64).normalize();
 
   private readonly sunDistance = 260;
   private shadowExtent = 95;
@@ -14,7 +14,7 @@ export class LightingManager {
 
   constructor(scene: THREE.Scene, initialProfile: QualityProfile) {
     this.targetScene = scene;
-    this.sunLight = new THREE.DirectionalLight(0xfff3e0, 2.35);
+    this.sunLight = new THREE.DirectionalLight(0xfff2dc, 2.65);
     this.sunLight.position.copy(this.sunDirection).multiplyScalar(this.sunDistance);
     this.sunLight.shadow.camera.near = 10;
     this.sunLight.shadow.camera.far = 650;
@@ -25,8 +25,8 @@ export class LightingManager {
     this.sunLight.shadow.bias = -0.00025;
     this.sunLight.shadow.normalBias = 0.028;
 
-    this.hemiLight = new THREE.HemisphereLight(0x9ac5ee, 0x5c664e, 0.54);
-    this.ambientLight = new THREE.AmbientLight(0xd2e2f2, 0.08);
+    this.hemiLight = new THREE.HemisphereLight(0x9bc7f2, 0x4b5740, 0.58);
+    this.ambientLight = new THREE.AmbientLight(0xbfd4ea, 0.09);
 
     scene.add(this.sunLight);
     scene.add(this.sunLight.target);

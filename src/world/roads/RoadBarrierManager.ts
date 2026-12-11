@@ -26,6 +26,17 @@ export class RoadBarrierManager {
   private signPostMesh: THREE.InstancedMesh | null = null;
   private signFaceMesh: THREE.InstancedMesh | null = null;
 
+  private concretePool: THREE.Matrix4[] = [];
+  private railBeamPool: THREE.Matrix4[] = [];
+  private railPostPool: THREE.Matrix4[] = [];
+  private delineatorPool: THREE.Matrix4[] = [];
+  private signPostPool: THREE.Matrix4[] = [];
+  private signFacePool: THREE.Matrix4[] = [];
+
+  private currentQuality: RoadQualitySettings;
+  private lastCullPos = new THREE.Vector3(Number.POSITIVE_INFINITY, 0, 0);
+  private lastCullDistM = 1150;
+
   constructor(
     roadPath: RoadPath,
     terrainSampler: TerrainSampler,
@@ -35,6 +46,7 @@ export class RoadBarrierManager {
     this.roadPath = roadPath;
     this.terrainSampler = terrainSampler;
     this.materials = materials;
+    this.currentQuality = quality;
     this.group.name = 'HimalayanRoadSafetyBarriers';
 
     this.buildBarriersAndColliders(quality);
@@ -215,6 +227,11 @@ export class RoadBarrierManager {
     }
     flushColliderRun(runPrevSample);
 
+    this.concretePool = concreteMatrices;
+    this.railBeamPool = railBeamMatrices;
+    this.railPostPool = railPostMatrices;
+    this.delineatorPool = delineatorMatrices;
+
     if (concreteMatrices.length > 0) {
       const geo = new THREE.BoxGeometry(0.56, 0.86, 2.35);
       const inst = new THREE.InstancedMesh(
@@ -334,6 +351,9 @@ export class RoadBarrierManager {
       faceMatrices.push(dummy.matrix.clone());
     }
 
+    this.signPostPool = poleMatrices;
+    this.signFacePool = faceMatrices;
+
     if (poleMatrices.length > 0) {
       const poleGeo = new THREE.CylinderGeometry(0.055, 0.065, 2.4, 8);
       const faceGeo = new THREE.BoxGeometry(0.88, 0.88, 0.07);
@@ -364,18 +384,80 @@ export class RoadBarrierManager {
     }
   }
 
+  public updateVisibility(focusPos: THREE.Vector3, maxVisDistM: number): void {
+    if (
+      focusPos.distanceToSquared(this.lastCullPos) < 36 * 36 &&
+      Math.abs(maxVisDistM - this.lastCullDistM) < 10
+    ) {
+      return;
+    }
+    this.lastCullPos.copy(focusPos);
+    this.lastCullDistM = maxVisDistM;
+
+    const maxDistSq = maxVisDistM * maxVisDistM;
+    const filterInst = (
+      mesh: THREE.InstancedMesh | null,
+      pool: THREE.Matrix4[],
+      enabled: boolean,
+    ) => {
+      if (!mesh) return;
+      if (!enabled) {
+        mesh.visible = false;
+        mesh.count = 0;
+        return;
+      }
+      let count = 0;
+      for (let i = 0; i < pool.length; i++) {
+        const m = pool[i]!;
+        const dx = m.elements[12]! - focusPos.x;
+        const dz = m.elements[14]! - focusPos.z;
+        if (dx * dx + dz * dz <= maxDistSq) {
+          mesh.setMatrixAt(count++, m);
+        }
+      }
+      mesh.count = count;
+      mesh.visible = count > 0;
+      mesh.instanceMatrix.needsUpdate = true;
+      if (count > 0) {
+        mesh.computeBoundingBox();
+        mesh.computeBoundingSphere();
+      }
+    };
+
+    filterInst(this.concreteMesh, this.concretePool, this.currentQuality.enableBarriers);
+    filterInst(this.railBeamMesh, this.railBeamPool, this.currentQuality.enableBarriers);
+    filterInst(this.railPostMesh, this.railPostPool, this.currentQuality.enableBarriers);
+    filterInst(this.delineatorMesh, this.delineatorPool, this.currentQuality.enableBarriers);
+    filterInst(this.signPostMesh, this.signPostPool, this.currentQuality.enableSigns);
+    filterInst(this.signFaceMesh, this.signFacePool, this.currentQuality.enableSigns);
+  }
+
   public applyQuality(quality: RoadQualitySettings): void {
+    this.currentQuality = quality;
     if (this.concreteMesh) {
-      this.concreteMesh.visible = quality.enableBarriers;
+      this.concreteMesh.visible = quality.enableBarriers && this.concreteMesh.count > 0;
       this.concreteMesh.castShadow = quality.castShadow;
     }
     if (this.railBeamMesh) {
-      this.railBeamMesh.visible = quality.enableBarriers;
+      this.railBeamMesh.visible = quality.enableBarriers && this.railBeamMesh.count > 0;
       this.railBeamMesh.castShadow = quality.castShadow;
     }
-    if (this.railPostMesh) this.railPostMesh.visible = quality.enableBarriers;
-    if (this.delineatorMesh) this.delineatorMesh.visible = quality.enableBarriers;
-    if (this.signPostMesh) this.signPostMesh.visible = quality.enableSigns;
-    if (this.signFaceMesh) this.signFaceMesh.visible = quality.enableSigns;
+    if (this.railPostMesh) {
+      this.railPostMesh.visible = quality.enableBarriers && this.railPostMesh.count > 0;
+    }
+    if (this.delineatorMesh) {
+      this.delineatorMesh.visible = quality.enableBarriers && this.delineatorMesh.count > 0;
+    }
+    if (this.signPostMesh) {
+      this.signPostMesh.visible = quality.enableSigns && this.signPostMesh.count > 0;
+    }
+    if (this.signFaceMesh) {
+      this.signFaceMesh.visible = quality.enableSigns && this.signFaceMesh.count > 0;
+    }
+    if (this.lastCullPos.x < Number.POSITIVE_INFINITY) {
+      const prev = this.lastCullPos.clone();
+      this.lastCullPos.x = Number.POSITIVE_INFINITY;
+      this.updateVisibility(prev, this.lastCullDistM);
+    }
   }
 }

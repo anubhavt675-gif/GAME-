@@ -48,28 +48,30 @@ export class TruckMaterialManager {
     const name = mat.name;
     if (name.includes('Glass') || name.includes('Windshield')) {
       mat.transparent = true;
-      mat.opacity = 0.36;
-      mat.roughness = 0.08;
-      mat.metalness = 0.12;
+      mat.opacity = 0.22;
+      mat.roughness = 0.06;
+      mat.metalness = 0.14;
       mat.depthWrite = false;
     } else if (name.includes('Mirror')) {
-      mat.roughness = 0.05;
+      mat.roughness = 0.04;
       mat.metalness = 0.96;
     } else if (name.includes('Tire')) {
-      mat.roughness = Math.max(mat.roughness, 0.84);
-      mat.metalness = Math.min(mat.metalness, 0.05);
-    } else if (name.includes('Tarpaulin')) {
       mat.roughness = Math.max(mat.roughness, 0.86);
+      mat.metalness = Math.min(mat.metalness, 0.04);
+      // Warm dusty mountain-road tone lift on deep rubber
+      mat.color.multiplyScalar(1.06);
+    } else if (name.includes('Tarpaulin')) {
+      mat.roughness = Math.max(mat.roughness, 0.88);
       mat.metalness = 0.02;
     } else if (name.includes('CabPaint')) {
-      mat.roughness = 0.48;
-      mat.metalness = 0.32;
+      mat.roughness = 0.42;
+      mat.metalness = 0.34;
     } else if (name.includes('CargoBody')) {
-      mat.roughness = 0.78;
-      mat.metalness = 0.14;
+      mat.roughness = 0.76;
+      mat.metalness = 0.16;
     } else if (name.includes('Chrome')) {
       mat.roughness = 0.22;
-      mat.metalness = 0.9;
+      mat.metalness = 0.92;
     }
 
     this.updateTextureAnisotropy(mat, profile.maxAnisotropy);

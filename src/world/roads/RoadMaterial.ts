@@ -54,13 +54,27 @@ export class RoadMaterial {
       name: 'HimalayanShoulderGravelPBR',
       map: textures.shoulderAlbedo,
       normalMap: roadQuality.enableNormalMaps ? textures.shoulderNormal : null,
-      normalScale: new THREE.Vector2(0.95, 0.95),
+      normalScale: new THREE.Vector2(1.05, 1.05),
       roughnessMap: textures.shoulderRoughness,
       roughness: 1.0,
       metalness: 0.02,
-      envMapIntensity: 0.42,
+      envMapIntensity: 0.36,
+      transparent: true,
+      depthWrite: true,
+      alphaTest: 0.04,
       side: THREE.FrontSide,
     });
+    // Feather outer shoulder skirt edges into adjacent alpine grass/soil
+    this.shoulderMaterial.customProgramCacheKey = () => 'himalayan-shoulder-feather-v1';
+    this.shoulderMaterial.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <alphatest_fragment>',
+        `float outerEdgeDist = min(vMapUv.x, 1.0 - vMapUv.x);
+float edgeNoise = fract(sin(dot(floor(vMapUv * 24.0), vec2(12.9898, 78.233))) * 43758.5453) * 0.14;
+diffuseColor.a *= smoothstep(0.02, 0.30, outerEdgeDist + edgeNoise);
+#include <alphatest_fragment>`,
+      );
+    };
 
     this.markingWhiteMaterial = new THREE.MeshStandardMaterial({
       name: 'RoadMarkingWhite',

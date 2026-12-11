@@ -1,5 +1,6 @@
 import { createNoise2D } from 'simplex-noise';
 import * as THREE from 'three';
+import type { StructureExclusionZone } from '@world/buildings/HimalayanStructuresManager';
 import { DEFAULT_ROAD_CONFIG } from '@world/roads/RoadConfig';
 import type { RoadSampler } from '@world/roads/RoadSampler';
 import type { TerrainSampler } from '@world/terrain/TerrainSampler';
@@ -11,6 +12,14 @@ import type {
 } from './VegetationTypes';
 
 export const VISUAL_ZONE_CHUNK_COUNT = 3;
+
+export interface RouteVegetationChunk {
+  index: number;
+  centerX: number;
+  centerZ: number;
+  radiusM: number;
+  data: VisualTestZonePlacementData;
+}
 
 function mulberry32(seed: number): () => number {
   let state = seed >>> 0;
@@ -28,11 +37,28 @@ function getZoneChunkIndex(roadDistM: number, config: VisualTestZoneConfig): num
   return Math.floor(norm * VISUAL_ZONE_CHUNK_COUNT);
 }
 
+function isInsideExclusion(
+  x: number,
+  z: number,
+  exclusions: readonly StructureExclusionZone[],
+): boolean {
+  for (let i = 0; i < exclusions.length; i++) {
+    const ex = exclusions[i]!;
+    const dx = x - ex.x;
+    const dz = z - ex.z;
+    if (dx * dx + dz * dz <= ex.radiusM * ex.radiusM) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export class VegetationPlacement {
   public static generate(
     config: VisualTestZoneConfig,
     terrainSampler: TerrainSampler,
     roadSampler: RoadSampler,
+    exclusions: readonly StructureExclusionZone[] = [],
   ): VisualTestZonePlacementData {
     const rng = mulberry32(config.seed + 3107);
     const groveNoise = createNoise2D(mulberry32(config.seed + 4111));
@@ -95,9 +121,19 @@ export class VegetationPlacement {
       return false;
     };
 
+    const sampleHeightAndSlope = (x: number, z: number): { y: number; slopeDeg: number } => {
+      const y = terrainSampler.getHeightAt(x, z);
+      const hx = terrainSampler.getHeightAt(x + 1.5, z);
+      const hz = terrainSampler.getHeightAt(x, z + 1.5);
+      const dx = (hx - y) / 1.5;
+      const dz = (hz - y) / 1.5;
+      const ny = 1.0 / Math.sqrt(1 + dx * dx + dz * dz);
+      return { y, slopeDeg: (Math.acos(Math.min(1, ny)) * 180) / Math.PI };
+    };
+
     // 1. Himalayan Pine & Spruce Forest Groves
     let attempts = 0;
-    const maxTreeAttempts = ultra.maxTrees * 8;
+    const maxTreeAttempts = ultra.maxTrees * 4;
     while (trees.length < ultra.maxTrees && attempts < maxTreeAttempts) {
       attempts++;
       const pt = samplePointAlongZone(minTreeRoadDist, config.lateralRadiusM, false);
@@ -105,15 +141,18 @@ export class VegetationPlacement {
       if (nearest.absLateralDist < minTreeRoadDist) continue;
       if (hasTreeNear(pt.x, pt.z)) continue;
       if (Math.abs(pt.x) < 26 && pt.z > -32 && pt.z < 48) continue;
-
-      const slope = terrainSampler.getSlopeAt(pt.x, pt.z);
-      if (slope > 33) continue;
+      if (isInsideExclusion(pt.x, pt.z, exclusions)) continue;
 
       const groveMask = groveNoise(pt.x * 0.011, pt.z * 0.011) * 0.5 + 0.5;
       if (groveMask < 0.3 && rng() > 0.25) continue;
 
-      const y = terrainSampler.getHeightAt(pt.x, pt.z);
-      const sp = treeSpecies[Math.floor(rng() * treeSpecies.length)] ?? 'pine_deodar_tall';
+      const { y, slopeDeg } = sampleHeightAndSlope(pt.x, pt.z);
+      if (slopeDeg > 33) continue;
+      // Higher-elevation alpine tree-line shifts gradually toward compact alpine spruce
+      const sp =
+        y > 395 && rng() < 0.7
+          ? 'pine_spruce_alpine'
+          : (treeSpecies[Math.floor(rng() * treeSpecies.length)] ?? 'pine_deodar_tall');
       const baseScale = 0.8 + rng() * 0.42;
       const heightVar = baseScale * (0.9 + rng() * 0.22);
       const shade = 0.88 + rng() * 0.22;
@@ -140,7 +179,7 @@ export class VegetationPlacement {
 
     // 2. Geological Sloped Outcrop & Road-Cut Rock Placement (Zero Floating Corners)
     attempts = 0;
-    const maxRockAttempts = ultra.maxRocks * 14;
+    const maxRockAttempts = ultra.maxRocks * 7;
     while (rocks.length < ultra.maxRocks && attempts < maxRockAttempts) {
       attempts++;
       const nearRoadCut = rng() < 0.58;
@@ -151,12 +190,11 @@ export class VegetationPlacement {
       const nearest = roadSampler.getNearestRoadPoint({ x: pt.x, z: pt.z });
       if (nearest.absLateralDist < minRockRoadDist) continue;
       if (Math.abs(pt.x) < 22 && pt.z > -28 && pt.z < 46) continue;
+      if (isInsideExclusion(pt.x, pt.z, exclusions)) continue;
 
-      const centerY = terrainSampler.getHeightAt(pt.x, pt.z);
-      const slope = terrainSampler.getSlopeAt(pt.x, pt.z);
+      const { y: centerY, slopeDeg: slope } = sampleHeightAndSlope(pt.x, pt.z);
       const outcropSignal = outcropNoise(pt.x * 0.022, pt.z * 0.022) * 0.5 + 0.5;
 
-      // Bias rocks strictly toward steep slopes, rocky outcrops, and uphill cut banks (not flat open grass)
       const uphillBank = nearRoadCut && centerY >= nearest.y + 0.35 && slope > 7.5;
       const isGeologicalZone = slope > 14.5 || outcropSignal > 0.6 || uphillBank;
       if (!isGeologicalZone) continue;
@@ -164,7 +202,6 @@ export class VegetationPlacement {
       const sp = rockSpecies[Math.floor(rng() * rockSpecies.length)] ?? 'rock_granite_01';
       const s = sp === 'stone_cluster_03' ? 0.65 + rng() * 0.48 : 0.68 + rng() * 0.68;
 
-      // Sample 4 perimeter footprint points at rock radius so lowest corner never floats above sloped terrain
       const probeR = (sp === 'boulder_alpine_02' ? 1.25 : 1.05) * s;
       const minFootprintY = Math.min(
         centerY,
@@ -199,9 +236,9 @@ export class VegetationPlacement {
       });
     }
 
-    // 3. Alpine Scrub Bushes (chunked & seated along tree edges and slopes)
+    // 3. Alpine Scrub Bushes
     attempts = 0;
-    const maxBushAttempts = ultra.maxBushes * 8;
+    const maxBushAttempts = ultra.maxBushes * 4;
     while (bushes.length < ultra.maxBushes && attempts < maxBushAttempts) {
       attempts++;
       const nearShoulder = rng() < 0.62;
@@ -211,9 +248,10 @@ export class VegetationPlacement {
 
       const nearest = roadSampler.getNearestRoadPoint({ x: pt.x, z: pt.z });
       if (nearest.absLateralDist < minGrassRoadDist + 0.6) continue;
-      if (terrainSampler.getSlopeAt(pt.x, pt.z) > 35) continue;
+      if (isInsideExclusion(pt.x, pt.z, exclusions)) continue;
 
-      const y = terrainSampler.getHeightAt(pt.x, pt.z);
+      const { y, slopeDeg } = sampleHeightAndSlope(pt.x, pt.z);
+      if (slopeDeg > 35) continue;
       const s = 0.72 + rng() * 0.58;
       const shade = 0.86 + rng() * 0.24;
 
@@ -238,7 +276,7 @@ export class VegetationPlacement {
 
     // 4. Roadside & Meadow Grass Clusters
     attempts = 0;
-    const maxGrassAttempts = ultra.maxGrass * 8;
+    const maxGrassAttempts = ultra.maxGrass * 4;
     while (grass.length < ultra.maxGrass && attempts < maxGrassAttempts) {
       attempts++;
       const roadsideBand = rng() < 0.72;
@@ -248,9 +286,10 @@ export class VegetationPlacement {
 
       const nearest = roadSampler.getNearestRoadPoint({ x: pt.x, z: pt.z });
       if (nearest.absLateralDist < minGrassRoadDist) continue;
-      if (terrainSampler.getSlopeAt(pt.x, pt.z) > 34) continue;
+      if (isInsideExclusion(pt.x, pt.z, exclusions)) continue;
 
-      const y = terrainSampler.getHeightAt(pt.x, pt.z);
+      const { y, slopeDeg } = sampleHeightAndSlope(pt.x, pt.z);
+      if (slopeDeg > 34) continue;
       const s = 0.84 + rng() * 0.7;
       const dryMix = rng() * 0.18;
       const shade = 0.88 + rng() * 0.22;
@@ -275,5 +314,55 @@ export class VegetationPlacement {
     }
 
     return { trees, rocks, bushes, grass };
+  }
+
+  /**
+   * Generates spatial ~480m corridor chunks covering the rest of the mountain highway
+   * beyond the initial Visual Test Zone so the entire climb has lush forests, boulders, and scrub.
+   */
+  public static generateFullRouteSegments(
+    baseConfig: VisualTestZoneConfig,
+    terrainSampler: TerrainSampler,
+    roadSampler: RoadSampler,
+    exclusions: readonly StructureExclusionZone[] = [],
+  ): RouteVegetationChunk[] {
+    const totalLen = roadSampler.getRouteLength();
+    const spanM = 720;
+    const chunks: RouteVegetationChunk[] = [];
+    let idx = 0;
+
+    for (let startM = baseConfig.roadEndM; startM < totalLen - 30; startM += spanM) {
+      const endM = Math.min(totalLen - 10, startM + spanM);
+      const segRatio = Math.max(0.45, (endM - startM) / spanM);
+      const midSample = roadSampler.getSampleAt((startM + endM) * 0.5);
+
+      const segConfig: VisualTestZoneConfig = {
+        ...baseConfig,
+        seed: baseConfig.seed + (idx + 1) * 919,
+        roadStartM: startM,
+        roadEndM: endM,
+        lateralRadiusM: 145,
+        qualityMap: {
+          ...baseConfig.qualityMap,
+          ULTRA: {
+            ...baseConfig.qualityMap.ULTRA,
+            maxTrees: Math.round(135 * segRatio),
+            maxRocks: Math.round(62 * segRatio),
+            maxBushes: Math.round(68 * segRatio),
+            maxGrass: Math.round(145 * segRatio),
+          },
+        },
+      };
+
+      const data = VegetationPlacement.generate(segConfig, terrainSampler, roadSampler, exclusions);
+      chunks.push({
+        index: idx++,
+        centerX: midSample.x,
+        centerZ: midSample.z,
+        radiusM: spanM * 0.65 + 160,
+        data,
+      });
+    }
+    return chunks;
   }
 }

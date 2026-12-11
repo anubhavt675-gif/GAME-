@@ -84,10 +84,9 @@ export class Renderer {
     this.webgl.info.autoReset = false;
     this.webgl.outputColorSpace = THREE.SRGBColorSpace;
     this.webgl.toneMapping = THREE.ACESFilmicToneMapping;
-    this.webgl.toneMappingExposure = 0.96;
+    this.webgl.toneMappingExposure = 0.98;
     this.webgl.shadowMap.enabled = profile.shadowsEnabled;
-    this.webgl.shadowMap.type =
-      profile.shadowQuality === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    this.webgl.shadowMap.type = THREE.PCFShadowMap;
     this.webgl.shadowMap.autoUpdate = true;
   }
 
@@ -164,5 +163,3 @@ export class Renderer {
     this.webgl.dispose();
   }
 }
-
-

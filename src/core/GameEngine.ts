@@ -42,6 +42,8 @@ import { RoadManager } from '@world/roads/RoadManager';
 import type { RoadDebugFlags } from '@world/roads/RoadTypes';
 import { TerrainManager } from '@world/terrain/TerrainManager';
 import type { SurfaceType } from '@world/terrain/TerrainTypes';
+import { HimalayanStructuresManager } from '@world/buildings/HimalayanStructuresManager';
+import { RouteFoliageManager } from '@world/vegetation/RouteFoliageManager';
 import { VisualTestZoneManager } from '@world/vegetation/VisualTestZoneManager';
 import { EventBus } from './EventBus';
 import { GameLoop } from './GameLoop';
@@ -113,7 +115,9 @@ export class GameEngine {
     undefined,
     this.terrainManager.heightmap.getRoadPath() ?? undefined,
   );
+  private readonly structures = new HimalayanStructuresManager();
   private readonly visualTestZone = new VisualTestZoneManager();
+  private readonly routeFoliage = new RouteFoliageManager();
   private readonly vehicleManager = new VehicleManager();
   private readonly physicsTestTrack = new PhysicsTestTrack();
   private drivingOptions: TruckDrivingOptions;
@@ -347,8 +351,13 @@ export class GameEngine {
       );
       if (this.disposed) return;
 
-      this.reportProgress('environment', 9, 10, 'Populating 500m Himalayan Visual Test Zone...');
-      await this.visualTestZone.init(
+      this.reportProgress(
+        'environment',
+        9,
+        10,
+        'Placing Himalayan villages, dhabas & roadside architecture...',
+      );
+      await this.structures.init(
         this.sceneManager.scene,
         this.resourceManager,
         this.terrainManager.sampler,
@@ -356,6 +365,41 @@ export class GameEngine {
         profile,
       );
       if (this.disposed) return;
+
+      const structureExclusions = this.structures.getExclusionZones();
+      for (const sCol of this.structures.getColliderSpecs()) {
+        this.physicsWorld.createStaticBox({
+          tag: sCol.tag,
+          position: sCol.position,
+          halfExtents: sCol.halfExtents,
+          rotationEuler: sCol.rotationEuler,
+          membershipGroup: CollisionGroup.STATIC_PROP,
+          filterMask: CollisionGroup.ALL,
+        });
+      }
+
+      this.reportProgress('environment', 9, 10, 'Populating 500m Himalayan Visual Test Zone...');
+      await this.visualTestZone.init(
+        this.sceneManager.scene,
+        this.resourceManager,
+        this.terrainManager.sampler,
+        this.roadManager.sampler,
+        profile,
+        structureExclusions,
+      );
+      if (this.disposed) return;
+
+      const sharedAssets = this.visualTestZone.getLoadedAssets();
+      if (sharedAssets) {
+        this.routeFoliage.init(
+          this.sceneManager.scene,
+          sharedAssets,
+          this.terrainManager.sampler,
+          this.roadManager.sampler,
+          profile,
+          structureExclusions,
+        );
+      }
 
       this.reportProgress('environment', 9, 10, 'Preparing Base Camp & spawn area...');
       const layout = this.sceneManager.buildBaseCampProps(
@@ -582,7 +626,9 @@ export class GameEngine {
           this.lastRoadUpdateMs = performance.now() - tRoad0;
 
           const tVeg0 = performance.now();
+          this.structures.update(this.cameraManager.camera.position);
           this.visualTestZone.update(dt, this.cameraManager.camera.position);
+          this.routeFoliage.update(this.cameraManager.camera.position);
           this.lastVegUpdateMs = performance.now() - tVeg0;
 
           this.lodManager.update(
@@ -1003,12 +1049,37 @@ export class GameEngine {
       const hairpins = this.roadManager.getHairpins();
       const targetHp = hairpins[2] ?? hairpins[0];
       if (targetHp) {
+        // Sample 8 radial vantages 58m from the hairpin apex so adjacent ridge walls never clip the view
+        let bestX = targetHp.x + 58;
+        let bestZ = targetHp.z + 58;
+        let lowestClearance = Number.POSITIVE_INFINITY;
+        for (let i = 0; i < 8; i++) {
+          const ang = (i / 8) * Math.PI * 2;
+          const cx = targetHp.x + Math.cos(ang) * 58;
+          const cz = targetHp.z + Math.sin(ang) * 58;
+          const hCam = this.terrainManager.sampler.getHeightAt(cx, cz);
+          const hMid = this.terrainManager.sampler.getHeightAt(
+            (cx + targetHp.x) * 0.5,
+            (cz + targetHp.z) * 0.5,
+          );
+          const hNear = this.terrainManager.sampler.getHeightAt(
+            targetHp.x + Math.cos(ang) * 28,
+            targetHp.z + Math.sin(ang) * 28,
+          );
+          const score = Math.max(hCam, hMid, hNear);
+          if (score < lowestClearance) {
+            lowestClearance = score;
+            bestX = cx;
+            bestZ = cz;
+          }
+        }
+        const camY = Math.max(targetHp.y + 68, lowestClearance + 32);
         this.cameraManager.teleportInspector(
-          targetHp.x + 85,
-          targetHp.y + 58,
-          targetHp.z + 85,
+          bestX,
+          camY,
+          bestZ,
           targetHp.x,
-          targetHp.y,
+          targetHp.y - 2,
           targetHp.z,
         );
       }
@@ -1025,7 +1096,7 @@ export class GameEngine {
         mid.z,
       );
     } else if (preset === 'aerial') {
-      this.cameraManager.teleportInspector(-520, 920, 420, 560, 260, -860);
+      this.cameraManager.teleportInspector(-240, 480, 260, 140, 120, -240);
     } else if (preset === 'summit') {
       const y = this.roadManager.sampler.getRoadElevationAt(
         this.roadManager.sampler.getRouteLength() - 10,
@@ -1086,7 +1157,9 @@ export class GameEngine {
     this.sceneManager?.applyQuality(profile);
     this.terrainManager.applyQuality(profile);
     this.roadManager.applyQuality(profile);
+    this.structures.applyQuality(profile);
     this.visualTestZone.applyQuality(profile);
+    this.routeFoliage.applyQuality(profile);
     this.vehicleManager.applyQuality(profile);
     if (this.sceneManager && this.cameraManager) {
       this.postProcessing?.applyQuality(
@@ -1230,6 +1303,8 @@ export class GameEngine {
     this.cameraManager = null;
     this.vehicleManager.dispose();
     this.physicsTestTrack.unmount(this.physicsWorld);
+    this.structures.dispose();
+    this.routeFoliage.dispose();
     this.visualTestZone.dispose();
     this.roadManager.dispose();
     this.terrainManager.dispose();

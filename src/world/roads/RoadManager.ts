@@ -3,6 +3,7 @@ import type { PhysicsWorld } from '@physics/PhysicsWorld';
 import type { QualityProfile } from '@/types/graphics';
 import { disposeObject3D } from '@utils/disposal';
 import type { TerrainSampler } from '@world/terrain/TerrainSampler';
+import { DEFAULT_TERRAIN_CONFIG } from '@world/terrain/TerrainConfig';
 import { RoadCollision } from './RoadCollision';
 import { DEFAULT_ROAD_CONFIG } from './RoadConfig';
 import { type GeneratedRoadBundle, RoadGenerator } from './RoadGenerator';
@@ -33,6 +34,7 @@ export class RoadManager {
   private bundle: GeneratedRoadBundle | null = null;
   private collision: RoadCollision | null = null;
   private currentQuality: RoadQualitySettings;
+  private maxRoadVisibleDistM = 1150;
   private wireframe = false;
   private initialized = false;
 
@@ -67,6 +69,8 @@ export class RoadManager {
     qualityProfile: QualityProfile,
   ): Promise<void> {
     this.currentQuality = this.config.qualityMap[qualityProfile.preset];
+    const terrainTier = DEFAULT_TERRAIN_CONFIG.qualityMap[qualityProfile.preset];
+    this.maxRoadVisibleDistM = terrainTier.viewRadiusChunks * DEFAULT_TERRAIN_CONFIG.chunkSize - 45;
 
     this.bundle = await RoadGenerator.generate(
       this.config,
@@ -90,6 +94,7 @@ export class RoadManager {
 
     const startPos = this.sampler.getRoadPositionAt(24);
     this.collision.updateAroundPosition(startPos, this.currentQuality.colliderRadiusM);
+    this.updateChunkVisibility(startPos);
 
     this.debugGroup = new THREE.Group();
     this.debugGroup.name = 'RoadInspectorOverlays';
@@ -101,10 +106,13 @@ export class RoadManager {
   public update(focusPos: THREE.Vector3): void {
     if (!this.initialized || !this.collision) return;
     this.collision.updateAroundPosition(focusPos, this.currentQuality.colliderRadiusM);
+    this.updateChunkVisibility(focusPos);
   }
 
   public applyQuality(profile: QualityProfile): void {
     this.currentQuality = this.config.qualityMap[profile.preset];
+    const terrainTier = DEFAULT_TERRAIN_CONFIG.qualityMap[profile.preset];
+    this.maxRoadVisibleDistM = terrainTier.viewRadiusChunks * DEFAULT_TERRAIN_CONFIG.chunkSize - 45;
     if (!this.bundle) return;
 
     this.bundle.materials.applyQuality(profile, this.currentQuality);
@@ -115,6 +123,19 @@ export class RoadManager {
       c.asphaltMesh.castShadow = this.currentQuality.castShadow;
       c.shoulderMesh.castShadow = this.currentQuality.castShadow;
     }
+  }
+
+  private updateChunkVisibility(focusPos: THREE.Vector3): void {
+    if (!this.bundle) return;
+    const maxDist = this.maxRoadVisibleDistM;
+    for (const c of this.bundle.chunks) {
+      const [cx, , cz] = c.chunk.center;
+      const edgeDist = Math.hypot(cx - focusPos.x, cz - focusPos.z) - c.chunk.radius;
+      const visible = edgeDist <= maxDist;
+      c.group.visible = visible;
+      this.bundle.markings.setChunkVisible(c.chunk.index, visible);
+    }
+    this.bundle.barriers.updateVisibility(focusPos, maxDist);
   }
 
   public setWireframe(enabled: boolean): void {

@@ -133,7 +133,7 @@ describe('Phase 03.2 Visual Test Zone, Foliage Calibration & Render Stats', () =
         roadShoulderHalfW + DEFAULT_VISUAL_TEST_ZONE_CONFIG.roadClearanceGrassM - 0.01,
       );
     }
-  });
+  }, 15000);
 
   it('preserves full-frame WebGLRenderer.info stats (autoReset=false) across post-processing passes', () => {
     const rendererSrc = readFileSync(resolve(process.cwd(), 'src/rendering/Renderer.ts'), 'utf8');

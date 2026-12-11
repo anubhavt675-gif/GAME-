@@ -6,12 +6,15 @@ export type WiperSpeedMode = 'off' | 'slow' | 'fast';
  * Animates twin front windshield wiper pivots across a smooth harmonic arc.
  * Supports off / slow / fast sweep states ready for Phase 08 weather integration.
  */
+const PARK_ANGLE_RAD = -1.36;
+const SWEEP_SPAN_RAD = 1.48;
+
 export class WiperAnimator {
   private wiperLeft: THREE.Object3D | null = null;
   private wiperRight: THREE.Object3D | null = null;
   private mode: WiperSpeedMode = 'off';
   private phase = 0;
-  private currentAngleRad = -0.35;
+  private currentAngleRad = PARK_ANGLE_RAD;
 
   public bind(left: THREE.Object3D | null, right: THREE.Object3D | null): void {
     this.wiperLeft = left;
@@ -45,14 +48,14 @@ export class WiperAnimator {
       this.phase += dt * speedHz;
       // Smooth 0..1..0 arc across the windshield glass
       const norm = 0.5 - 0.5 * Math.cos(this.phase);
-      this.currentAngleRad = -0.35 + norm * 1.15;
-    } else if (this.currentAngleRad > -0.34) {
+      this.currentAngleRad = PARK_ANGLE_RAD + norm * SWEEP_SPAN_RAD;
+    } else if (this.currentAngleRad > PARK_ANGLE_RAD + 0.01) {
       // Return smoothly to parked rest position
       this.phase += dt * 3.4;
       const norm = 0.5 - 0.5 * Math.cos(this.phase);
-      this.currentAngleRad = -0.35 + norm * 1.15;
-      if (this.currentAngleRad <= -0.33) {
-        this.currentAngleRad = -0.35;
+      this.currentAngleRad = PARK_ANGLE_RAD + norm * SWEEP_SPAN_RAD;
+      if (this.currentAngleRad <= PARK_ANGLE_RAD + 0.02) {
+        this.currentAngleRad = PARK_ANGLE_RAD;
         this.phase = 0;
       }
     }
@@ -76,7 +79,7 @@ export class WiperAnimator {
   public reset(): void {
     this.mode = 'off';
     this.phase = 0;
-    this.currentAngleRad = -0.35;
+    this.currentAngleRad = PARK_ANGLE_RAD;
     this.applyAngle(this.currentAngleRad);
   }
 }

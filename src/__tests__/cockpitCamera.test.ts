@@ -171,7 +171,7 @@ describe('Phase 07: Realistic Cockpit, Camera System & Driving Experience', () =
     expect(wipers.cycleMode()).toBe('fast');
     expect(wipers.cycleMode()).toBe('off');
     wipers.reset();
-    expect(left.rotation.z).toBeCloseTo(-0.35, 4);
+    expect(left.rotation.z).toBeCloseTo(-1.36, 4);
 
     const windshield = new WindshieldController();
     const glassMat = new THREE.MeshStandardMaterial({ name: 'Mat_WindshieldGlass' });

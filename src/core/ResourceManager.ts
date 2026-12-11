@@ -3,7 +3,7 @@ import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
+import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { env } from '@utils/env';
 import { disposeObject3D } from '@utils/disposal';
 import type { EventBus } from './EventBus';
@@ -24,7 +24,7 @@ export class ResourceManager {
   private dracoLoader: DRACOLoader | null = null;
   private ktx2Loader: KTX2Loader | null = null;
   private textureLoader: THREE.TextureLoader | null = null;
-  private rgbeLoader: RGBELoader | null = null;
+  private hdrLoader: HDRLoader | null = null;
   private pmremGenerator: THREE.PMREMGenerator | null = null;
 
   private totalQueued = 0;
@@ -61,11 +61,11 @@ export class ResourceManager {
     return this.ktx2Loader;
   }
 
-  private getRGBELoader(): RGBELoader {
-    if (!this.rgbeLoader) {
-      this.rgbeLoader = new RGBELoader();
+  private getHDRLoader(): HDRLoader {
+    if (!this.hdrLoader) {
+      this.hdrLoader = new HDRLoader();
     }
-    return this.rgbeLoader;
+    return this.hdrLoader;
   }
 
   public attachKTX2(renderer: THREE.WebGLRenderer): void {
@@ -159,7 +159,7 @@ export class ResourceManager {
 
     this.beginLoad(url);
     try {
-      const hdrTexture = await this.getRGBELoader().loadAsync(url);
+      const hdrTexture = await this.getHDRLoader().loadAsync(url);
       if (!this.pmremGenerator) {
         this.pmremGenerator = new THREE.PMREMGenerator(renderer);
         this.pmremGenerator.compileEquirectangularShader();
@@ -266,7 +266,7 @@ export class ResourceManager {
     this.pmremGenerator = null;
     this.gltfLoader = null;
     this.textureLoader = null;
-    this.rgbeLoader = null;
+    this.hdrLoader = null;
   }
 
   private disposeEntry(entry: CachedAsset): void {

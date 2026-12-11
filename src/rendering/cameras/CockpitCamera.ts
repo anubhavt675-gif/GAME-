@@ -18,7 +18,7 @@ export class CockpitCamera {
   private idleTimerS = 0;
   private bumpTimeS = 0;
 
-  private readonly defaultEyeLocal = new THREE.Vector3(0.58, 1.4, -2.18);
+  private readonly defaultEyeLocal = new THREE.Vector3(0.56, 1.28, -1.98);
   private readonly headOffsetLocal = new THREE.Vector3();
   private readonly worldEye = new THREE.Vector3();
   private readonly lookDirLocal = new THREE.Vector3();
@@ -84,17 +84,17 @@ export class CockpitCamera {
 
     this.headOffsetLocal.set(
       clamp(baseEye.x + lateralSway, 0.42, 0.72),
-      clamp(baseEye.y + bumpY, 1.28, 1.52),
-      clamp(baseEye.z + surgeZ, -2.28, -2.02),
+      clamp(baseEye.y + bumpY, 1.16, 1.48),
+      clamp(baseEye.z + surgeZ, -2.28, -1.86),
     );
 
     this.worldEye.copy(this.headOffsetLocal).applyQuaternion(ctx.targetQuat).add(ctx.targetPos);
 
-    this.euler.set(this.lookPitch - 0.04, this.lookYaw, 0, 'YXZ');
+    this.euler.set(this.lookPitch - 0.12, this.lookYaw, 0, 'YXZ');
     this.lookDirLocal.set(0, 0, -24).applyEuler(this.euler).applyQuaternion(ctx.targetQuat);
     this.worldLook.copy(this.worldEye).add(this.lookDirLocal);
 
-    const targetFov = clamp(settings.fov + 4, 52, 84);
+    const targetFov = clamp(settings.fov + 12, 60, 88);
     if (Math.abs(camera.fov - targetFov) > 0.05) {
       camera.fov = damp(camera.fov, targetFov, 6, dt);
       camera.updateProjectionMatrix();

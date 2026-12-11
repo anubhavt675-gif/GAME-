@@ -108,15 +108,16 @@ vec3 rockCol = (uEnableTriplanar > 0.5)
   : terrainSampleMultiScale(uRockAlbedo, nearUv * 0.7, farUv * 0.7, nearDetailBlend, tMacroA).rgb;
 
 float rockDetail = terrainSampleTriplanarColor(uRockAlbedo, vTerrainWorldPos, triW, rockScale * 2.4, tMacroB).r;
-vec3 rockDetailed = mix(rockCol, rockCol * (0.76 + 0.48 * rockDetail), nearDetailBlend * 0.65);
+float rockStrata = 0.90 + 0.16 * sin(vTerrainWorldPos.y * 0.42 + tMacroA * 5.2 + tMacroB * 2.4);
+vec3 rockDetailed = mix(rockCol, rockCol * (0.76 + 0.48 * rockDetail), nearDetailBlend * 0.65) * rockStrata;
 
 float elevJitter = (tMacroA - 0.5) * 65.0 + (tMacroB - 0.5) * 28.0;
 float effElev = tElev + elevJitter;
 
-vec3 dryGrassCol = grassCol * vec3(1.16, 1.03, 0.72);
-float dryPatch = smoothstep(0.30, 0.72, tMacroA * 0.62 + tMacroB * 0.38);
+vec3 dryGrassCol = grassCol * vec3(1.06, 0.95, 0.66);
+float dryPatch = smoothstep(0.32, 0.74, tMacroA * 0.60 + tMacroB * 0.40);
 dryPatch = clamp(dryPatch + smoothstep(130.0, 270.0, effElev) * 0.48, 0.0, 1.0);
-vec3 meadowCol = mix(grassCol * vec3(0.95, 0.98, 0.92), dryGrassCol, dryPatch);
+vec3 meadowCol = mix(grassCol * vec3(0.84, 0.90, 0.78), dryGrassCol, dryPatch);
 
 float soilFactor = smoothstep(0.05, 0.16, tSlope) * 0.68 + smoothstep(160.0, 320.0, effElev) * 0.46;
 soilFactor = clamp(soilFactor + (tMacroB - 0.5) * 0.24, 0.0, 1.0);

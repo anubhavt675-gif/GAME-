@@ -31,36 +31,56 @@ const DISTANT_FRAG_SHADER = /* glsl */ `
   varying vec3 vWorldPos;
   varying vec3 vWorldNormal;
 
+  float dHash(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+  }
+
+  float dNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    float a = dHash(i);
+    float b = dHash(i + vec2(1.0, 0.0));
+    float c = dHash(i + vec2(0.0, 1.0));
+    float d = dHash(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+  }
+
   void main() {
     vec3 n = normalize(vWorldNormal);
     vec3 sunDir = normalize(uSunDirection);
-    float ndotl = max(dot(n, sunDir), 0.0);
-    float backScatter = max(dot(n, -sunDir), 0.0) * 0.25;
+    float cragDetail = dNoise(vWorldPos.xz * 0.0085) * 0.65 + dNoise(vWorldPos.xz * 0.024) * 0.35;
+    vec3 microNorm = normalize(n + vec3((cragDetail - 0.5) * 0.42, 0.0, (dNoise(vWorldPos.xz * 0.013 + 7.1) - 0.5) * 0.42));
+
+    float ndotl = max(dot(microNorm, sunDir), 0.0);
+    float backScatter = max(dot(microNorm, -sunDir), 0.0) * 0.24;
     float slope = 1.0 - clamp(n.y, 0.0, 1.0);
 
-    vec3 forestSlate = vec3(0.24, 0.30, 0.23);
-    vec3 rockGrey = vec3(0.41, 0.44, 0.48);
+    vec3 forestSlate = vec3(0.20, 0.27, 0.19) * (0.86 + 0.28 * cragDetail);
+    vec3 rockGrey = vec3(0.39, 0.42, 0.46) * (0.82 + 0.34 * cragDetail);
     vec3 snowWhite = vec3(0.92, 0.95, 0.99);
 
-    float rockBlend = smoothstep(0.12, 0.32, slope) + smoothstep(250.0, 540.0, vWorldPos.y) * 0.65;
+    float rockBlend = smoothstep(0.10, 0.30, slope) + smoothstep(230.0, 510.0, vWorldPos.y + cragDetail * 45.0) * 0.68;
     vec3 baseCol = mix(forestSlate, rockGrey, clamp(rockBlend, 0.0, 1.0));
 
-    float snowBlend = smoothstep(495.0, 760.0, vWorldPos.y) * (1.0 - smoothstep(0.28, 0.50, slope));
+    // Alpine snow couloirs on high Himalayan ridges above ~460m
+    float snowBlend = smoothstep(455.0, 720.0, vWorldPos.y + (cragDetail - 0.5) * 85.0) * (1.0 - smoothstep(0.30, 0.54, slope));
     baseCol = mix(baseCol, snowWhite, clamp(snowBlend, 0.0, 1.0));
 
-    vec3 skyBounce = mix(vec3(0.42, 0.52, 0.66), vec3(0.56, 0.66, 0.78), clamp(n.y * 0.5 + 0.5, 0.0, 1.0));
-    vec3 lit = baseCol * (skyBounce * (0.72 + backScatter) + vec3(1.04, 0.94, 0.80) * ndotl * 0.88);
+    vec3 skyBounce = mix(vec3(0.42, 0.53, 0.68), vec3(0.58, 0.69, 0.82), clamp(microNorm.y * 0.5 + 0.5, 0.0, 1.0));
+    vec3 lit = baseCol * (skyBounce * (0.72 + backScatter) + vec3(1.04, 0.94, 0.80) * ndotl * 0.94);
 
     vec3 viewDir = normalize(vWorldPos - cameraPosition);
     float mieDot = max(dot(viewDir, sunDir), 0.0);
-    float mieGlow = pow(mieDot, 6.0) * 0.22;
+    float mieGlow = pow(mieDot, 6.0) * 0.24;
 
     float dist = length(cameraPosition - vWorldPos);
-    float hazeNear = smoothstep(950.0, 3800.0, dist);
-    float hazeFar = smoothstep(3400.0, 7200.0, dist);
+    float valleyMist = (1.0 - smoothstep(65.0, 310.0, vWorldPos.y)) * 0.48;
+    float hazeNear = smoothstep(1050.0, 3900.0, dist);
+    float hazeFar = smoothstep(3500.0, 7200.0, dist);
 
-    vec3 outCol = mix(lit, uHazeBlueColor + vec3(0.18, 0.14, 0.08) * mieGlow, hazeNear * 0.68);
-    outCol = mix(outCol, uHorizonColor + vec3(0.10, 0.07, 0.03) * mieGlow, hazeFar * 0.94);
+    vec3 outCol = mix(lit, uHazeBlueColor + vec3(0.16, 0.12, 0.06) * mieGlow, clamp(hazeNear * 0.65 + valleyMist * hazeNear, 0.0, 0.92));
+    outCol = mix(outCol, uHorizonColor + vec3(0.08, 0.05, 0.02) * mieGlow, hazeFar * 0.95);
 
     gl_FragColor = vec4(outCol, 1.0);
   }
@@ -72,11 +92,13 @@ export class DistantMountainRing {
   private readonly material: THREE.ShaderMaterial;
 
   constructor(seed: number, sunDirection: THREE.Vector3) {
-    const radialSegments = 22;
-    const angularSegments = 128;
-    const innerRadius = 1020;
-    const outerRadius = 7200;
+    const radialSegments = 38;
+    const angularSegments = 192;
+    const innerRadius = 720;
+    const outerRadius = 7400;
 
+    const noiseWarpX = createNoise2D(mulberry32(seed + 433));
+    const noiseWarpZ = createNoise2D(mulberry32(seed + 467));
     const noiseMain = createNoise2D(mulberry32(seed + 501));
     const noiseDetail = createNoise2D(mulberry32(seed + 709));
 
@@ -88,36 +110,41 @@ export class DistantMountainRing {
     const indices = new Uint32Array(radialSegments * angularSegments * 6);
 
     const sampleDistantHeight = (x: number, z: number, ir: number): number => {
-      // Ring 0 anchors deeply underground (-180m) so mountains are never seen floating from below
       if (ir === 0) {
-        return -180;
+        return -220;
       }
-      // Ring 1 settles cleanly below valley ground (25..55m) beneath playable terrain chunks
       if (ir === 1) {
-        return 35 + (noiseDetail(x * 0.0004, z * 0.0004) * 0.5 + 0.5) * 20;
+        return 68 + (noiseDetail(x * 0.00045, z * 0.00045) * 0.5 + 0.5) * 26;
       }
 
       const rNorm = (ir - 1) / (radialSegments - 1);
+      const wx = x + noiseWarpX(x * 0.00022, z * 0.00022) * 320;
+      const wz = z + noiseWarpZ(x * 0.00022, z * 0.00022) * 320;
+
       let amp = 0.54;
-      let freq = 0.00032;
+      let freq = 0.00034;
       let ridgeSum = 0;
       let norm = 0;
 
-      for (let i = 0; i < 4; i++) {
-        const n = noiseMain(x * freq, z * freq);
-        const s = Math.pow(1.0 - Math.abs(n), 1.55);
+      for (let i = 0; i < 5; i++) {
+        const n = noiseMain(wx * freq, wz * freq);
+        const s = Math.pow(1.0 - Math.abs(n), 1.62);
         ridgeSum += s * amp;
         norm += amp;
         amp *= 0.48;
-        freq *= 2.05;
+        freq *= 2.04;
       }
 
       const ridged = ridgeSum / norm;
-      const mass = noiseDetail(x * 0.00018, z * 0.00018) * 0.5 + 0.5;
+      const mass = noiseDetail(wx * 0.00018, wz * 0.00018) * 0.5 + 0.5;
+      const valleyDip = Math.abs(noiseDetail(wx * 0.00045 + 3.1, wz * 0.00045 - 1.7));
 
-      const envelope = Math.pow(rNorm, 0.92);
-      const baseHeight = 55 + envelope * (440 + mass * 340) + ridged * (160 + envelope * 740);
-      const outerTaper = 1.0 - Math.pow(clamp((rNorm - 0.86) / 0.14, 0, 1), 2) * 0.35;
+      const envelope = Math.pow(rNorm, 0.9);
+      const baseHeight =
+        48 +
+        envelope * (390 + mass * 360) +
+        ridged * (180 + envelope * 780) * (0.45 + 0.55 * valleyDip);
+      const outerTaper = 1.0 - Math.pow(clamp((rNorm - 0.87) / 0.13, 0, 1), 2) * 0.34;
       return baseHeight * outerTaper;
     };
 
@@ -126,10 +153,10 @@ export class DistantMountainRing {
       if (ir === 0) {
         radius = innerRadius;
       } else if (ir === 1) {
-        radius = innerRadius + 110;
+        radius = 940;
       } else {
         const t = (ir - 1) / (radialSegments - 1);
-        radius = innerRadius + 110 + (outerRadius - (innerRadius + 110)) * Math.pow(t, 1.35);
+        radius = 940 + (outerRadius - 940) * Math.pow(t, 1.32);
       }
 
       for (let ia = 0; ia < sectorCount; ia++) {
@@ -173,8 +200,8 @@ export class DistantMountainRing {
       fragmentShader: DISTANT_FRAG_SHADER,
       uniforms: {
         uSunDirection: { value: sunDirection.clone() },
-        uHorizonColor: { value: new THREE.Color(0xdbeaf7) },
-        uHazeBlueColor: { value: new THREE.Color(0x88a8c7) },
+        uHorizonColor: { value: new THREE.Color(0xc4daec) },
+        uHazeBlueColor: { value: new THREE.Color(0x90b2d1) },
       },
     });
 

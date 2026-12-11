@@ -85,25 +85,27 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
       rayleighSky += vec3(0.22, 0.16, 0.09) * horizonGlow;
       skyColor = rayleighSky;
 
-      // Two-layer procedural Himalayan cumulus & high cirrus cloud banks
-      if (elevation > 0.02) {
-        vec2 cloudUv = dir.xz / (elevation + 0.15) * 0.82;
-        float cBase = skyFbm(cloudUv + vec2(1.4, -0.6));
-        float cDetail = skyFbm(cloudUv * 2.6 + vec2(4.7, 2.1));
-        float cumulusDensity = smoothstep(0.47, 0.78, cBase * 0.70 + cDetail * 0.30);
+      // Two-layer wispy Himalayan cumulus & high cirrus cloud banks
+      if (elevation > 0.015) {
+        vec2 cloudUv = dir.xz / (elevation + 0.19) * 0.72;
+        vec2 warp = vec2(skyFbm(cloudUv * 0.55 + vec2(3.1, 1.2)), skyFbm(cloudUv * 0.55 + vec2(-2.4, 5.7)));
+        vec2 warpedUv = cloudUv + (warp - 0.5) * 0.65;
+        float cBase = skyFbm(warpedUv + vec2(1.4, -0.6));
+        float cDetail = skyFbm(warpedUv * 2.9 + vec2(4.7, 2.1));
+        float cumulusDensity = smoothstep(0.50, 0.80, cBase * 0.66 + cDetail * 0.34);
 
-        float cirrusFbm = skyFbm(cloudUv * vec2(1.9, 0.55) + vec2(9.2, -3.4));
-        float cirrusDensity = smoothstep(0.56, 0.84, cirrusFbm) * 0.34;
+        float cirrusFbm = skyFbm(cloudUv * vec2(2.2, 0.45) + vec2(9.2, -3.4));
+        float cirrusDensity = smoothstep(0.54, 0.84, cirrusFbm) * 0.36;
 
-        float horizonFade = smoothstep(0.02, 0.18, elevation);
-        float silverLining = pow(sunDot, 5.0) * 0.24;
+        float horizonFade = smoothstep(0.015, 0.16, elevation);
+        float silverLining = pow(sunDot, 5.0) * 0.28;
 
         vec3 cloudLit = vec3(1.0, 0.97, 0.92) + vec3(0.14, 0.10, 0.05) * silverLining;
-        vec3 cloudShade = vec3(0.68, 0.77, 0.89);
-        vec3 cumulusCol = mix(cloudShade, cloudLit, smoothstep(0.32, 0.78, cBase));
+        vec3 cloudShade = vec3(0.70, 0.79, 0.90);
+        vec3 cumulusCol = mix(cloudShade, cloudLit, smoothstep(0.35, 0.78, cBase));
 
         skyColor = mix(skyColor, vec3(0.94, 0.96, 0.99), cirrusDensity * horizonFade);
-        skyColor = mix(skyColor, cumulusCol, cumulusDensity * horizonFade * 0.78);
+        skyColor = mix(skyColor, cumulusCol, cumulusDensity * horizonFade * 0.74);
       }
     } else {
       float belowMix = smoothstep(0.0, -0.25, elevation);
@@ -146,10 +148,10 @@ export class SceneManager {
       fog: false,
       uniforms: {
         uSunDirection: { value: sunDirection.clone() },
-        uZenithColor: { value: new THREE.Color(0x1f5ca0) },
-        uMidSkyColor: { value: new THREE.Color(0x69a5dc) },
-        uHorizonColor: { value: new THREE.Color(0xd2e5f5) },
-        uGroundHazeColor: { value: new THREE.Color(0x8faac2) },
+        uZenithColor: { value: new THREE.Color(0x2762a6) },
+        uMidSkyColor: { value: new THREE.Color(0x6da8de) },
+        uHorizonColor: { value: new THREE.Color(0xd7e8f6) },
+        uGroundHazeColor: { value: new THREE.Color(0x9ab3c8) },
       },
     });
     this.skyMesh = new THREE.Mesh(skyGeometry, skyMaterial);
@@ -172,51 +174,23 @@ export class SceneManager {
     this.skyMesh.position.set(targetPos.x, targetPos.y, targetPos.z);
   }
 
+  /** Hook prepared for Phase 09 dynamic day-night & weather sky atmosphere updates. */
+  public setAtmosphereState(sunDirection: THREE.Vector3, fogDensityScale = 1.0): void {
+    const mat = this.skyMesh.material;
+    if (mat instanceof THREE.ShaderMaterial && mat.uniforms.uSunDirection) {
+      (mat.uniforms.uSunDirection.value as THREE.Vector3).copy(sunDirection).normalize();
+    }
+    this.fog.density = this.baseFogDensity * fogDensityScale;
+  }
+
   public buildBaseCampProps(
     sampler: TerrainSampler,
     profile: QualityProfile,
-    lodManager: LODManager,
+    _lodManager: LODManager,
     includeDevCrates = false,
   ): BaseCampPropsLayout {
     const staticColliders: StaticBoxDescriptor[] = [];
     const dynamicCrates: DynamicCrateVisual[] = [];
-
-    const postMat = new THREE.MeshStandardMaterial({
-      color: 0xd98a2b,
-      roughness: 0.65,
-      metalness: 0.15,
-    });
-
-    // Base Camp survey markers seated cleanly off the starting road corridor (|x| >= 30 m)
-    const markerGeo = new THREE.CylinderGeometry(0.18, 0.22, 1.4, 10);
-    const markerPositions: Array<[number, number]> = [
-      [-36, -36],
-      [36, -36],
-      [-36, 36],
-      [36, 36],
-      [-48, 0],
-      [48, 0],
-    ];
-
-    const markerInstanced = new THREE.InstancedMesh(markerGeo, postMat, markerPositions.length);
-    markerInstanced.castShadow = true;
-    markerInstanced.receiveShadow = true;
-    markerInstanced.name = 'BaseCampBoundaryMarkers';
-
-    const dummy = new THREE.Object3D();
-    markerPositions.forEach(([mx, mz], idx) => {
-      const groundY = sampler.getHeightAt(mx, mz);
-      dummy.position.set(mx, groundY + 0.7, mz);
-      dummy.updateMatrix();
-      markerInstanced.setMatrixAt(idx, dummy.matrix);
-    });
-    markerInstanced.instanceMatrix.needsUpdate = true;
-    this.environmentGroup.add(markerInstanced);
-    lodManager.registerCullTarget({
-      object: markerInstanced,
-      maxDistance: 320,
-      boundingRadius: 72,
-    });
 
     if (includeDevCrates) {
       this.crateTexture = this.createCrateTexture(profile.maxAnisotropy);
