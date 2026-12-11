@@ -1,0 +1,128 @@
+import * as THREE from 'three';
+import type { QualityProfile } from '@/types/graphics';
+
+const DATA_MAP_KEYS = ['normalMap', 'roughnessMap', 'metalnessMap', 'aoMap'] as const;
+
+/**
+ * Calibrates PBR material parameters, texture color spaces, anisotropic filtering,
+ * and quality preset scaling on the Indian Cargo Truck hierarchy without mutating dimensions.
+ */
+export class TruckMaterialManager {
+  private readonly managedMaterials = new Set<THREE.MeshStandardMaterial>();
+  private readonly managedMeshes = new Set<THREE.Mesh>();
+
+  public registerSubtree(root: THREE.Object3D, profile: QualityProfile): void {
+    root.traverse((node) => {
+      if (!(node instanceof THREE.Mesh)) return;
+      this.managedMeshes.add(node);
+
+      const mats = Array.isArray(node.material) ? node.material : [node.material];
+      for (const mat of mats) {
+        if (!(mat instanceof THREE.MeshStandardMaterial)) continue;
+        this.calibrateMaterial(mat, profile);
+        this.managedMaterials.add(mat);
+      }
+    });
+
+    this.applyQuality(profile);
+  }
+
+  private calibrateMaterial(mat: THREE.MeshStandardMaterial, profile: QualityProfile): void {
+    if (mat.map && mat.map.colorSpace !== THREE.SRGBColorSpace) {
+      mat.map.colorSpace = THREE.SRGBColorSpace;
+      mat.map.needsUpdate = true;
+    }
+    if (mat.emissiveMap && mat.emissiveMap.colorSpace !== THREE.SRGBColorSpace) {
+      mat.emissiveMap.colorSpace = THREE.SRGBColorSpace;
+      mat.emissiveMap.needsUpdate = true;
+    }
+
+    for (const key of DATA_MAP_KEYS) {
+      const tex = mat[key];
+      if (tex && tex.colorSpace !== THREE.NoColorSpace) {
+        tex.colorSpace = THREE.NoColorSpace;
+        tex.needsUpdate = true;
+      }
+    }
+
+    const name = mat.name;
+    if (name.includes('Glass') || name.includes('Windshield')) {
+      mat.transparent = true;
+      mat.opacity = 0.36;
+      mat.roughness = 0.08;
+      mat.metalness = 0.12;
+      mat.depthWrite = false;
+    } else if (name.includes('Mirror')) {
+      mat.roughness = 0.05;
+      mat.metalness = 0.96;
+    } else if (name.includes('Tire')) {
+      mat.roughness = Math.max(mat.roughness, 0.84);
+      mat.metalness = Math.min(mat.metalness, 0.05);
+    } else if (name.includes('Tarpaulin')) {
+      mat.roughness = Math.max(mat.roughness, 0.86);
+      mat.metalness = 0.02;
+    } else if (name.includes('CabPaint')) {
+      mat.roughness = 0.48;
+      mat.metalness = 0.32;
+    } else if (name.includes('CargoBody')) {
+      mat.roughness = 0.78;
+      mat.metalness = 0.14;
+    } else if (name.includes('Chrome')) {
+      mat.roughness = 0.22;
+      mat.metalness = 0.9;
+    }
+
+    this.updateTextureAnisotropy(mat, profile.maxAnisotropy);
+  }
+
+  public applyQuality(profile: QualityProfile): void {
+    const envScale =
+      profile.preset === 'LOW'
+        ? 0.45
+        : profile.preset === 'MEDIUM'
+          ? 0.65
+          : profile.preset === 'HIGH'
+            ? 0.82
+            : 0.92;
+
+    for (const mat of this.managedMaterials) {
+      if (mat.name.includes('Mirror') || mat.name.includes('Glass')) {
+        mat.envMapIntensity = Math.min(1.15, envScale + 0.25);
+      } else {
+        mat.envMapIntensity = envScale;
+      }
+      this.updateTextureAnisotropy(mat, profile.maxAnisotropy);
+    }
+
+    const castExteriorShadow = profile.shadowsEnabled && profile.preset !== 'LOW';
+    for (const mesh of this.managedMeshes) {
+      const isTransparent =
+        mesh.material instanceof THREE.MeshStandardMaterial && mesh.material.transparent;
+      const isContactPlane = mesh.name === 'VehicleContactShadow';
+      mesh.castShadow = castExteriorShadow && !isTransparent && !isContactPlane;
+      mesh.receiveShadow = profile.shadowsEnabled && !isContactPlane;
+    }
+  }
+
+  private updateTextureAnisotropy(mat: THREE.MeshStandardMaterial, anisotropy: number): void {
+    const clamped = Math.max(1, anisotropy);
+    const apply = (tex: THREE.Texture | null): void => {
+      if (!tex) return;
+      if (tex.anisotropy !== clamped) {
+        tex.anisotropy = clamped;
+        tex.needsUpdate = true;
+      }
+    };
+    apply(mat.map);
+    apply(mat.normalMap);
+    apply(mat.roughnessMap);
+    apply(mat.metalnessMap);
+    apply(mat.aoMap);
+    apply(mat.emissiveMap);
+  }
+
+  public clear(): void {
+    this.managedMaterials.clear();
+    this.managedMeshes.clear();
+  }
+}

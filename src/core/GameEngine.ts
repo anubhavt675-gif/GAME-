@@ -1,0 +1,1250 @@
+import RAPIER from '@dimforge/rapier3d-compat';
+import * as THREE from 'three';
+import { AudioManager } from '@audio/AudioManager';
+import { InputManager } from '@controls/InputManager';
+import { LODManager } from '@optimization/LODManager';
+import { PerformanceManager } from '@optimization/PerformanceManager';
+import { QualityManager } from '@optimization/QualityManager';
+import { packCollisionGroups } from '@physics/CollisionManager';
+import { PhysicsWorld } from '@physics/PhysicsWorld';
+import { PhysicsTestTrack, type PhysicsTestSectionId } from '@physics/vehicle/PhysicsTestTrack';
+import {
+  DEFAULT_DRIVING_OPTIONS,
+  type CargoPresetId,
+  type TruckDrivingOptions,
+  type TruckSurface,
+} from '@physics/vehicle/VehiclePhysicsConfig';
+import { createEmptyVehicleTelemetry } from '@physics/vehicle/VehicleTelemetry';
+import {
+  CameraManager,
+  type CameraSettings,
+  DEFAULT_CAMERA_SETTINGS,
+} from '@rendering/CameraManager';
+import { LightingManager } from '@rendering/LightingManager';
+import { PostProcessing } from '@rendering/PostProcessing';
+import { Renderer } from '@rendering/Renderer';
+import { SceneManager } from '@rendering/SceneManager';
+import type {
+  AudioSettings,
+  CameraMode,
+  EngineError,
+  EngineTelemetry,
+  InitStage,
+  LoadingProgress,
+} from '@/types/engine';
+import type { QualityPreset } from '@/types/graphics';
+import type { KeyBindings, TouchControlKey } from '@/types/input';
+import { CollisionGroup } from '@/types/physics';
+import { DEFAULT_MIRROR_SETTINGS, type MirrorSettings } from '@vehicles/interior/MirrorSystem';
+import { INDIAN_CARGO_TRUCK_SPEC, type TurnSignalState } from '@vehicles/TruckConfig';
+import { VehicleManager } from '@vehicles/VehicleManager';
+import { RoadManager } from '@world/roads/RoadManager';
+import type { RoadDebugFlags } from '@world/roads/RoadTypes';
+import { TerrainManager } from '@world/terrain/TerrainManager';
+import type { SurfaceType } from '@world/terrain/TerrainTypes';
+import { VisualTestZoneManager } from '@world/vegetation/VisualTestZoneManager';
+import { EventBus } from './EventBus';
+import { GameLoop } from './GameLoop';
+import { ResourceManager } from './ResourceManager';
+import { TimeManager } from './TimeManager';
+
+function mapTerrainSurfaceToTruckSurface(surface: SurfaceType): TruckSurface {
+  switch (surface) {
+    case 'grass':
+    case 'dry_grass':
+      return 'grass';
+    case 'soil':
+      return 'dirt';
+    case 'dirt':
+    case 'corridor':
+      return 'gravel';
+    case 'rock':
+    case 'snow':
+      return 'rock';
+  }
+}
+
+export type InspectorTeleportPreset =
+  'baseCamp' | 'testZone' | 'hairpin' | 'midRoute' | 'corridor' | 'summit' | 'aerial';
+
+export interface RouteMinimapData {
+  points: Array<{ x: number; z: number }>;
+  start: { x: number; z: number };
+  summit: { x: number; z: number };
+  totalLengthM: number;
+}
+
+export interface GameEngineInitOptions {
+  canvas: HTMLCanvasElement;
+  initialQualityPreset: QualityPreset;
+  autoQuality: boolean;
+  manualQualityOverride: boolean;
+  audioSettings: AudioSettings;
+  keyBindings: KeyBindings;
+  showPhysicsDebug: boolean;
+  drivingOptions?: TruckDrivingOptions;
+  cargoPreset?: CargoPresetId;
+  cameraSettings?: CameraSettings;
+  mirrorSettings?: MirrorSettings;
+  touchSensitivity?: number;
+  onProgress?: (progress: LoadingProgress) => void;
+  onReady?: () => void;
+  onTelemetry?: (telemetry: EngineTelemetry) => void;
+  onPausedChange?: (paused: boolean, reason: 'user' | 'visibility' | 'context_lost') => void;
+  onError?: (error: EngineError) => void;
+  onContextLossChange?: (lost: boolean) => void;
+  onQualityAutoChanged?: (preset: QualityPreset) => void;
+  onPhysicsDebugToggle?: (enabled: boolean) => void;
+}
+
+export class GameEngine {
+  public readonly eventBus = new EventBus();
+  public readonly resourceManager: ResourceManager;
+  public readonly audioManager = new AudioManager();
+
+  private readonly options: GameEngineInitOptions;
+  private readonly qualityManager: QualityManager;
+  private readonly performanceManager: PerformanceManager;
+  private readonly lodManager = new LODManager();
+  private readonly inputManager: InputManager;
+  private readonly physicsWorld: PhysicsWorld;
+  private readonly terrainManager = new TerrainManager();
+  private readonly roadManager = new RoadManager(
+    undefined,
+    this.terrainManager.heightmap.getRoadPath() ?? undefined,
+  );
+  private readonly visualTestZone = new VisualTestZoneManager();
+  private readonly vehicleManager = new VehicleManager();
+  private readonly physicsTestTrack = new PhysicsTestTrack();
+  private drivingOptions: TruckDrivingOptions;
+  private cargoPreset: CargoPresetId;
+  private cameraSettings: CameraSettings;
+  private mirrorSettings: MirrorSettings;
+  private hdriActive = false;
+
+  private renderer: Renderer | null = null;
+  private lightingManager: LightingManager | null = null;
+  private sceneManager: SceneManager | null = null;
+  private cameraManager: CameraManager | null = null;
+  private postProcessing: PostProcessing | null = null;
+  private gameLoop: GameLoop | null = null;
+
+  private readonly targetPosScratch = new THREE.Vector3();
+  private readonly targetQuatScratch = new THREE.Quaternion();
+  private readonly streamFocusScratch = new THREE.Vector3();
+  private readonly headingScratch = new THREE.Vector3();
+  private readonly cameraRayScratch = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: -1 });
+  private readonly cameraRayGroups = packCollisionGroups(
+    CollisionGroup.VEHICLE,
+    CollisionGroup.GROUND | CollisionGroup.STATIC_PROP,
+  );
+  private readonly telemetrySnapshot: EngineTelemetry;
+
+  private disposed = false;
+  private ready = false;
+  private paused = false;
+  private contextLost = false;
+  private unsubscribers: Array<() => void> = [];
+  private lastUpdateDt = 1 / 60;
+  private hornUntilMs = 0;
+
+  private readonly castObstacleRay = (
+    origin: THREE.Vector3,
+    dir: THREE.Vector3,
+    maxDist: number,
+  ): number | null => {
+    const status = this.physicsWorld.getStatus();
+    if (status !== 'ready' && status !== 'paused') return null;
+    const rawWorld = this.physicsWorld.getRawWorld();
+    this.cameraRayScratch.origin.x = origin.x;
+    this.cameraRayScratch.origin.y = origin.y;
+    this.cameraRayScratch.origin.z = origin.z;
+    this.cameraRayScratch.dir.x = dir.x;
+    this.cameraRayScratch.dir.y = dir.y;
+    this.cameraRayScratch.dir.z = dir.z;
+    const truckBody = this.vehicleManager.getActiveVehicle()?.truckPhysics.getBody();
+    const hit = rawWorld.castRay(
+      this.cameraRayScratch,
+      maxDist,
+      true,
+      undefined,
+      this.cameraRayGroups,
+      undefined,
+      truckBody,
+    );
+    return hit ? hit.timeOfImpact : null;
+  };
+  private lastPhysicsStepMs = 0;
+  private lastTerrainUpdateMs = 0;
+  private lastRoadUpdateMs = 0;
+  private lastVegUpdateMs = 0;
+  private lastRenderPassMs = 0;
+
+  constructor(options: GameEngineInitOptions) {
+    this.options = options;
+    this.resourceManager = new ResourceManager(this.eventBus);
+    this.qualityManager = new QualityManager(
+      options.initialQualityPreset,
+      options.autoQuality,
+      options.manualQualityOverride,
+    );
+    this.performanceManager = new PerformanceManager(this.qualityManager);
+    this.inputManager = new InputManager(this.eventBus, options.keyBindings);
+    this.physicsWorld = new PhysicsWorld(this.eventBus);
+    this.drivingOptions = options.drivingOptions ?? { ...DEFAULT_DRIVING_OPTIONS };
+    this.cargoPreset = options.cargoPreset ?? 'empty';
+    this.cameraSettings = options.cameraSettings
+      ? { ...options.cameraSettings }
+      : { ...DEFAULT_CAMERA_SETTINGS };
+    this.mirrorSettings = options.mirrorSettings
+      ? { ...options.mirrorSettings }
+      : { ...DEFAULT_MIRROR_SETTINGS };
+    if (typeof options.touchSensitivity === 'number') {
+      this.inputManager.setTouchSensitivity(options.touchSensitivity);
+    }
+
+    this.audioManager.applySettings(options.audioSettings);
+
+    const profile = this.qualityManager.getProfile();
+    this.telemetrySnapshot = {
+      fps: 60,
+      frameTimeMs: 16.67,
+      speedKmh: 0,
+      qualityPreset: profile.preset,
+      renderScale: profile.renderScale,
+      physicsStatus: 'uninitialized',
+      physicsStepHz: Math.round(1 / TimeManager.FIXED_TIMESTEP),
+      cameraMode: this.cameraSettings.defaultMode ?? 'chase',
+      handbrake: false,
+      drawCalls: 0,
+      triangles: 0,
+      workerReady: false,
+      activeDynamicBodies: 0,
+      collisionCount: 0,
+      elevationM: this.terrainManager.config.baseCamp.targetElevation,
+      slopeDeg: 0,
+      surfaceType: 'grass',
+      loadedChunks: 0,
+      activeColliders: 0,
+      pendingTerrainJobs: 0,
+      inspectorMode: false,
+      inspectorSpeed: 85,
+      terrainSeed: this.terrainManager.config.seed,
+      vehicleX: 0,
+      vehicleY: this.terrainManager.config.baseCamp.targetElevation,
+      vehicleZ: 18,
+      terrainHeightAtVehicle: this.terrainManager.config.baseCamp.targetElevation,
+      routeLengthM: Math.round(this.roadManager.sampler.getRouteLength()),
+      roadDistanceM: 24,
+      roadElevationM: Math.round(this.roadManager.sampler.getRoadElevationAt(24)),
+      roadSlopeDeg: 0,
+      roadSegmentIndex: 0,
+      hairpinCount: this.roadManager.getHairpins().length,
+      activeRoadColliders: 0,
+      onRoad: true,
+      vegetationInstances: 0,
+      vegDrawCalls: 0,
+      hdriActive: false,
+      postFxMode: 'off',
+      physicsMs: 0,
+      terrainMs: 0,
+      roadMs: 0,
+      vegetationMs: 0,
+      renderMs: 0,
+      physicsTestMode: false,
+      headingDeg: 0,
+      wiperMode: 'off',
+      headlightsOn: true,
+      turnSignal: 'off',
+      hazardLightsOn: false,
+      mirrorsActive: false,
+      mirrorFpsHz: 0,
+      hornActive: false,
+      vehicle: createEmptyVehicleTelemetry(),
+    };
+  }
+
+  public async init(): Promise<void> {
+    try {
+      this.reportProgress('capabilities', 1, 10, 'Checking WebGL 2 & hardware capabilities...');
+      const profile = this.qualityManager.getProfile();
+
+      this.reportProgress('renderer', 2, 10, 'Initializing Three.js WebGL 2 renderer...');
+      this.renderer = new Renderer(this.options.canvas, profile, this.eventBus);
+      this.resourceManager.attachKTX2(this.renderer.webgl);
+      this.cameraManager = new CameraManager(this.renderer.getAspect());
+      this.cameraManager.applySettings(this.cameraSettings);
+      this.cameraManager.setCameraMode(this.cameraSettings.defaultMode);
+      this.cameraManager.attachCanvas(this.options.canvas);
+      this.lightingManager = new LightingManager(new THREE.Scene(), profile);
+      this.sceneManager = new SceneManager(this.lightingManager.sunDirection, profile);
+
+      try {
+        const envMap = await this.resourceManager.loadEnvironmentMap(
+          '/environments/himalayan_daylight_1k.hdr',
+          this.renderer.webgl,
+        );
+        this.lightingManager.applyEnvironmentMap(this.sceneManager.scene, envMap, profile);
+        this.hdriActive = true;
+      } catch (err) {
+        console.warn('[GameEngine] HDRI load failed; using procedural sky IBL:', err);
+        const procEnv = this.resourceManager.createProceduralEnvironmentMap(
+          this.renderer.webgl,
+          this.lightingManager.sunDirection,
+        );
+        this.lightingManager.applyEnvironmentMap(this.sceneManager.scene, procEnv, profile);
+        this.hdriActive = false;
+      }
+      if (this.disposed) return;
+
+      this.sceneManager.scene.add(
+        this.lightingManager.sunLight,
+        this.lightingManager.sunLight.target,
+        this.lightingManager.hemiLight,
+        this.lightingManager.ambientLight,
+      );
+
+      this.postProcessing = new PostProcessing(
+        this.renderer,
+        this.sceneManager.scene,
+        this.cameraManager.camera,
+        profile,
+      );
+
+      this.bindInternalEvents();
+      this.inputManager.attach();
+
+      this.reportProgress('physics', 3, 10, 'Loading Rapier WebAssembly physics engine...');
+      await this.physicsWorld.init();
+      if (this.disposed) return;
+
+      this.reportProgress('worker', 4, 10, 'Initializing terrain generator & worker pool...');
+      await this.terrainManager.init(
+        this.sceneManager.scene,
+        this.physicsWorld,
+        profile,
+        (terrainProgress) => {
+          if (this.disposed) return;
+          const mappedRatio = 0.35 + terrainProgress.ratio * 0.5;
+          this.reportProgress(
+            'environment',
+            Math.round(mappedRatio * 10),
+            10,
+            terrainProgress.label,
+          );
+        },
+        this.lightingManager.sunDirection,
+        this.renderer.webgl.capabilities.maxTextures,
+      );
+      if (this.disposed) return;
+
+      this.reportProgress('environment', 9, 10, 'Generating mountain road network & colliders...');
+      await this.roadManager.init(
+        this.sceneManager.scene,
+        this.physicsWorld,
+        this.terrainManager.sampler,
+        profile,
+      );
+      if (this.disposed) return;
+
+      this.reportProgress('environment', 9, 10, 'Populating 500m Himalayan Visual Test Zone...');
+      await this.visualTestZone.init(
+        this.sceneManager.scene,
+        this.resourceManager,
+        this.terrainManager.sampler,
+        this.roadManager.sampler,
+        profile,
+      );
+      if (this.disposed) return;
+
+      this.reportProgress('environment', 9, 10, 'Preparing Base Camp & spawn area...');
+      const layout = this.sceneManager.buildBaseCampProps(
+        this.terrainManager.sampler,
+        profile,
+        this.lodManager,
+      );
+
+      for (const box of layout.staticColliders) {
+        this.physicsWorld.createStaticBox({
+          tag: box.tag,
+          position: box.position,
+          halfExtents: box.halfExtents,
+          rotationEuler: box.rotationEuler,
+          membershipGroup: CollisionGroup.GROUND,
+          filterMask: CollisionGroup.ALL,
+        });
+      }
+
+      for (const crate of layout.dynamicCrates) {
+        this.physicsWorld.createDynamicBox({
+          tag: crate.tag,
+          position: crate.position,
+          halfExtents: crate.halfExtents,
+          massKg: crate.massKg,
+          mesh: crate.mesh,
+          membershipGroup: CollisionGroup.DYNAMIC_PROP,
+          filterMask: CollisionGroup.ALL,
+        });
+      }
+
+      this.reportProgress('vehicle', 9, 10, 'Loading Indian cargo truck model...');
+      const rideClearanceY = Math.abs(INDIAN_CARGO_TRUCK_SPEC.visualOffsetY ?? -1.02) + 0.06;
+      const roadSpawn = this.roadManager.getSpawnTransform(24, rideClearanceY);
+
+      await this.vehicleManager.spawnAndLoadVehicle(
+        this.physicsWorld,
+        this.sceneManager.scene,
+        this.resourceManager,
+        profile,
+        {
+          ...INDIAN_CARGO_TRUCK_SPEC,
+          spawnPosition: roadSpawn.position,
+          spawnYawRad: roadSpawn.yawRad,
+        },
+        (ratio) => {
+          if (this.disposed) return;
+          this.reportProgress(
+            'vehicle',
+            Math.round((9 + ratio) * 10) / 10,
+            10,
+            `Loading Indian cargo truck model (${Math.round(ratio * 100)}%)...`,
+          );
+        },
+        {
+          options: this.drivingOptions,
+          surfaceResolver: (x, z) =>
+            mapTerrainSurfaceToTruckSurface(this.terrainManager.sampler.getSurfaceTypeAt(x, z)),
+        },
+      );
+      if (this.disposed) return;
+      this.vehicleManager.setCargoPreset(this.cargoPreset);
+      this.vehicleManager.applyMirrorSettings(this.mirrorSettings);
+      this.vehicleManager.setCameraMode(this.cameraManager.getMode());
+
+      if (this.vehicleManager.getTargetTransform(this.targetPosScratch, this.targetQuatScratch)) {
+        this.cameraManager.snapToTarget(
+          this.targetPosScratch,
+          this.targetQuatScratch,
+          (x, z) => this.terrainManager.sampler.getHeightAt(x, z),
+          (mode) => this.vehicleManager.getCameraAnchor(mode),
+          this.castObstacleRay,
+        );
+        this.lightingManager.followTarget(this.targetPosScratch);
+        this.sceneManager.updateSkyCenter(this.targetPosScratch);
+      }
+
+      this.physicsWorld.setDebugEnabled(this.options.showPhysicsDebug, this.sceneManager.scene);
+      if (this.options.showPhysicsDebug) {
+        this.physicsWorld.updateDebugVisuals();
+      }
+
+      this.setupAndStartLoop();
+
+      this.ready = true;
+      this.inputManager.setGameplayInputActive(true);
+      this.pushTelemetry(60, 16.67);
+      this.reportProgress('ready', 10, 10, 'Mountain environment ready');
+      this.eventBus.emit('engine:ready');
+      this.options.onReady?.();
+    } catch (err) {
+      if (this.disposed) return;
+      const engineError = this.normalizeError(err);
+      this.eventBus.emit('engine:error', engineError);
+      this.options.onError?.(engineError);
+    }
+  }
+
+  private bindInternalEvents(): void {
+    this.unsubscribers.push(
+      this.eventBus.on('input:action', ({ action }) => {
+        if (action === 'pause') {
+          if (this.paused) {
+            this.resume();
+          } else {
+            this.pause('user');
+          }
+        } else if (action === 'cameraSwitch' && !this.paused) {
+          this.cycleCamera();
+        } else if (action === 'cameraReset' && !this.paused) {
+          this.resetCameraLook();
+        } else if (action === 'cameraPreset1' && !this.paused) {
+          this.setCameraMode('cockpit');
+        } else if (action === 'cameraPreset2' && !this.paused) {
+          this.setCameraMode('chase');
+        } else if (action === 'cameraPreset3' && !this.paused) {
+          this.setCameraMode('hood');
+        } else if (action === 'cameraPreset4' && !this.paused) {
+          this.setCameraMode('front');
+        } else if (action === 'cameraPreset5' && !this.paused) {
+          this.setCameraMode('side');
+        } else if (action === 'cameraPreset6' && !this.paused) {
+          this.setCameraMode('reverse');
+        } else if (action === 'resetVehicle' && !this.paused) {
+          this.resetVehicle();
+        } else if (action === 'toggleDebug') {
+          const next = !this.physicsWorld.isDebugEnabled();
+          this.setPhysicsDebug(next);
+          this.options.onPhysicsDebugToggle?.(next);
+        } else if (action === 'toggleInspector' && !this.paused) {
+          this.setInspectorMode(!this.isInspectorMode());
+        } else if (action === 'toggleIgnition' && !this.paused && !this.isInspectorMode()) {
+          this.vehicleManager.toggleIgnition();
+        } else if (action === 'gearUp' && !this.paused && !this.isInspectorMode()) {
+          this.vehicleManager.shiftUp();
+        } else if (action === 'gearDown' && !this.paused && !this.isInspectorMode()) {
+          this.vehicleManager.shiftDown();
+        } else if (action === 'horn' && !this.paused && !this.isInspectorMode()) {
+          this.triggerHorn();
+        } else if (action === 'toggleWipers' && !this.paused && !this.isInspectorMode()) {
+          this.cycleWipers();
+        } else if (action === 'toggleHeadlights' && !this.paused && !this.isInspectorMode()) {
+          this.toggleHeadlights();
+        } else if (action === 'indicatorLeft' && !this.paused && !this.isInspectorMode()) {
+          this.toggleTurnSignal('left');
+        } else if (action === 'indicatorRight' && !this.paused && !this.isInspectorMode()) {
+          this.toggleTurnSignal('right');
+        } else if (action === 'toggleHazards' && !this.paused && !this.isInspectorMode()) {
+          this.toggleHazards();
+        }
+      }),
+
+      this.eventBus.on('renderer:contextlost', () => {
+        this.contextLost = true;
+        this.pause('context_lost');
+        this.options.onContextLossChange?.(true);
+      }),
+
+      this.eventBus.on('renderer:contextrestored', () => {
+        this.contextLost = false;
+        this.options.onContextLossChange?.(false);
+        this.applyCurrentQuality();
+      }),
+    );
+  }
+
+  private setupAndStartLoop(): void {
+    this.gameLoop = new GameLoop({
+      onInput: (dt) => {
+        this.inputManager.update(dt, !this.paused && !this.contextLost);
+      },
+
+      onFixedUpdate: (fixedDt, isFinalSubstep) => {
+        const t0 = performance.now();
+        const input = this.inputManager.getState();
+        this.vehicleManager.fixedUpdate(fixedDt, input);
+        this.physicsWorld.step(isFinalSubstep);
+        this.lastPhysicsStepMs = performance.now() - t0;
+      },
+
+      onUpdate: (dt, alpha) => {
+        this.lastUpdateDt = dt;
+        const inputState = this.inputManager.getState();
+        this.physicsWorld.syncInterpolatedVisuals(alpha);
+        this.vehicleManager.updateVisuals(dt, inputState);
+        if (this.vehicleManager.consumeRecoveryRequest()) {
+          this.recoverVehicleToNearestRoad();
+        }
+
+        if (this.cameraManager) {
+          if (this.cameraManager.isInspectorMode()) {
+            const camPos = this.cameraManager.camera.position;
+            const groundY = this.terrainManager.sampler.getHeightAt(camPos.x, camPos.z);
+            this.cameraManager.updateInspector(dt, this.inputManager.getInspectorMove(), groundY);
+            this.streamFocusScratch.copy(camPos);
+          } else if (
+            this.vehicleManager.getTargetTransform(this.targetPosScratch, this.targetQuatScratch)
+          ) {
+            this.cameraManager.update(
+              dt,
+              this.targetPosScratch,
+              this.targetQuatScratch,
+              (x, z) => this.terrainManager.sampler.getHeightAt(x, z),
+              this.vehicleManager.getSpeedKmh(),
+              (mode) => this.vehicleManager.getCameraAnchor(mode),
+              {
+                steerInput: inputState.steer,
+                accelLoad: inputState.throttle - inputState.brake,
+                castObstacleRay: this.castObstacleRay,
+              },
+            );
+            this.streamFocusScratch.copy(this.targetPosScratch);
+          }
+
+          this.lightingManager?.followTarget(this.streamFocusScratch);
+          this.sceneManager?.updateSkyCenter(this.streamFocusScratch);
+
+          const tTerrain0 = performance.now();
+          this.terrainManager.update(this.streamFocusScratch, this.cameraManager.camera);
+          this.lastTerrainUpdateMs = performance.now() - tTerrain0;
+
+          const tRoad0 = performance.now();
+          this.roadManager.update(this.streamFocusScratch);
+          this.lastRoadUpdateMs = performance.now() - tRoad0;
+
+          const tVeg0 = performance.now();
+          this.visualTestZone.update(dt, this.cameraManager.camera.position);
+          this.lastVegUpdateMs = performance.now() - tVeg0;
+
+          this.lodManager.update(
+            this.cameraManager.camera,
+            this.qualityManager.getProfile().lodBias,
+          );
+        }
+
+        if (this.physicsWorld.isDebugEnabled()) {
+          this.physicsWorld.updateDebugVisuals();
+        }
+
+        const fps = this.gameLoop?.getFps() ?? 60;
+        const adj = this.performanceManager.update(dt, fps);
+        if (adj.presetChanged) {
+          this.applyCurrentQuality();
+          this.options.onQualityAutoChanged?.(adj.presetChanged);
+        } else if (adj.renderScaleChanged && this.renderer) {
+          this.renderer.setAdaptiveRenderScale(adj.newRenderScale);
+        }
+      },
+
+      onRender: () => {
+        if (!this.renderer || !this.sceneManager || !this.cameraManager || this.contextLost) {
+          return;
+        }
+
+        const { width, height } = this.renderer.getSize();
+        const aspect = width / Math.max(1, height);
+        if (Math.abs(this.cameraManager.camera.aspect - aspect) > 0.001) {
+          this.cameraManager.setAspect(aspect);
+          this.postProcessing?.resize(width, height);
+        }
+
+        const tRender0 = performance.now();
+        // Render secondary wing/cabin mirrors strictly before main viewport pass so
+        // Renderer.resetRenderStats() isolates main-frame draw calls and avoids recursion.
+        if (this.cameraManager.getMode() === 'cockpit') {
+          this.vehicleManager.renderCockpitMirrors(
+            this.renderer.webgl,
+            this.sceneManager.scene,
+            this.lastUpdateDt,
+            this.targetPosScratch,
+            this.targetQuatScratch,
+          );
+        }
+        if (this.postProcessing) {
+          this.postProcessing.render(this.sceneManager.scene, this.cameraManager.camera);
+        } else {
+          this.renderer.render(this.sceneManager.scene, this.cameraManager.camera);
+        }
+        this.lastRenderPassMs = performance.now() - tRender0;
+
+        const stats = this.renderer.getRenderStats();
+        this.performanceManager.setRenderStats(stats.drawCalls, stats.triangles);
+        this.performanceManager.recordSubsystemTimings(
+          this.lastPhysicsStepMs,
+          this.lastTerrainUpdateMs,
+          this.lastRoadUpdateMs,
+          this.lastVegUpdateMs,
+          this.lastRenderPassMs,
+        );
+      },
+
+      onTelemetryTick: (fps, frameTimeMs) => {
+        this.pushTelemetry(fps, frameTimeMs);
+      },
+
+      onVisibilityPaused: () => {
+        this.paused = true;
+        this.physicsWorld.setPaused(true);
+        this.inputManager.setGameplayInputActive(false);
+        this.audioManager.pauseAll();
+        this.eventBus.emit('engine:paused', { reason: 'visibility' });
+        this.options.onPausedChange?.(true, 'visibility');
+        this.pushTelemetry(this.gameLoop?.getFps() ?? 0, this.gameLoop?.getFrameTimeMs() ?? 0);
+      },
+
+      onError: (err) => {
+        const engineError = this.normalizeError(err);
+        this.eventBus.emit('engine:error', engineError);
+        this.options.onError?.(engineError);
+      },
+    });
+
+    this.gameLoop.start();
+  }
+
+  public pause(reason: 'user' | 'visibility' | 'context_lost' = 'user'): void {
+    if (!this.ready || this.paused) return;
+    this.paused = true;
+    this.gameLoop?.pause();
+    this.physicsWorld.setPaused(true);
+    this.inputManager.setGameplayInputActive(false);
+    this.audioManager.pauseAll();
+    this.eventBus.emit('engine:paused', { reason });
+    this.options.onPausedChange?.(true, reason);
+    this.pushTelemetry(this.gameLoop?.getFps() ?? 0, this.gameLoop?.getFrameTimeMs() ?? 0);
+  }
+
+  public resume(): void {
+    if (!this.ready || !this.paused || this.contextLost) return;
+    this.paused = false;
+    this.physicsWorld.setPaused(false);
+    this.inputManager.setGameplayInputActive(true);
+    this.gameLoop?.resume();
+    this.eventBus.emit('engine:resumed');
+    this.options.onPausedChange?.(false, 'user');
+    this.pushTelemetry(this.gameLoop?.getFps() ?? 60, this.gameLoop?.getFrameTimeMs() ?? 16.67);
+  }
+
+  public resetVehicle(): void {
+    if (!this.ready) return;
+    if (this.physicsTestTrack.isMounted()) {
+      const pose = this.physicsTestTrack.getSpawnPose('flat', 1.08);
+      this.vehicleManager.getActiveVehicle()?.truckPhysics.reset(pose.position, pose.yawRad);
+      this.vehicleManager.getActiveVehicle()?.visuals.reset();
+    } else {
+      this.vehicleManager.resetActiveVehicle();
+    }
+    if (
+      this.cameraManager &&
+      this.vehicleManager.getTargetTransform(this.targetPosScratch, this.targetQuatScratch)
+    ) {
+      this.cameraManager.snapToTarget(
+        this.targetPosScratch,
+        this.targetQuatScratch,
+        (x, z) => this.terrainManager.sampler.getHeightAt(x, z),
+        (mode) => this.vehicleManager.getCameraAnchor(mode),
+      );
+    }
+    this.eventBus.emit('vehicle:reset');
+  }
+
+  public recoverVehicleToNearestRoad(): void {
+    if (!this.ready) return;
+    const active = this.vehicleManager.getActiveVehicle();
+    if (!active) return;
+
+    if (this.physicsTestTrack.isMounted()) {
+      const pose = this.physicsTestTrack.getSpawnPose('flat', 1.12);
+      active.truckPhysics.reset(pose.position, pose.yawRad);
+      active.visuals.reset();
+    } else {
+      active.getPosition(this.targetPosScratch);
+      const nearest = this.roadManager.sampler.getNearestRoadPoint(this.targetPosScratch);
+      const pose = this.roadManager.getSpawnTransform(nearest.distance, 1.12);
+      active.truckPhysics.reset(pose.position, pose.yawRad);
+      active.visuals.reset();
+    }
+    if (
+      this.cameraManager &&
+      this.vehicleManager.getTargetTransform(this.targetPosScratch, this.targetQuatScratch)
+    ) {
+      this.cameraManager.snapToTarget(
+        this.targetPosScratch,
+        this.targetQuatScratch,
+        (x, z) => this.terrainManager.sampler.getHeightAt(x, z),
+        (mode) => this.vehicleManager.getCameraAnchor(mode),
+      );
+    }
+    this.eventBus.emit('vehicle:reset');
+  }
+
+  public isPhysicsTestMode(): boolean {
+    return this.physicsTestTrack.isMounted();
+  }
+
+  public togglePhysicsTestMode(section: PhysicsTestSectionId = 'flat'): boolean {
+    if (!this.ready || !this.sceneManager) return false;
+    const active = this.vehicleManager.getActiveVehicle();
+    if (!active) return false;
+
+    if (this.physicsTestTrack.isMounted()) {
+      this.physicsTestTrack.unmount(this.physicsWorld);
+      this.vehicleManager.resetActiveVehicle();
+    } else {
+      this.physicsTestTrack.mount(this.sceneManager.scene, this.physicsWorld);
+      const pose = this.physicsTestTrack.getSpawnPose(section, 1.08);
+      active.truckPhysics.reset(pose.position, pose.yawRad);
+      active.visuals.reset();
+    }
+
+    if (
+      this.cameraManager &&
+      this.vehicleManager.getTargetTransform(this.targetPosScratch, this.targetQuatScratch)
+    ) {
+      this.cameraManager.snapToTarget(
+        this.targetPosScratch,
+        this.targetQuatScratch,
+        (x, z) => this.terrainManager.sampler.getHeightAt(x, z),
+        (mode) => this.vehicleManager.getCameraAnchor(mode),
+      );
+    }
+    this.pushTelemetry(this.gameLoop?.getFps() ?? 60, this.gameLoop?.getFrameTimeMs() ?? 16.67);
+    return this.physicsTestTrack.isMounted();
+  }
+
+  public teleportPhysicsTestSection(section: PhysicsTestSectionId): void {
+    if (!this.ready || !this.sceneManager) return;
+    const active = this.vehicleManager.getActiveVehicle();
+    if (!active) return;
+
+    if (!this.physicsTestTrack.isMounted()) {
+      this.physicsTestTrack.mount(this.sceneManager.scene, this.physicsWorld);
+    }
+    if (this.isInspectorMode()) {
+      this.setInspectorMode(false);
+    }
+    const pose = this.physicsTestTrack.getSpawnPose(section, 1.08);
+    active.truckPhysics.reset(pose.position, pose.yawRad);
+    active.visuals.reset();
+    if (
+      this.cameraManager &&
+      this.vehicleManager.getTargetTransform(this.targetPosScratch, this.targetQuatScratch)
+    ) {
+      this.cameraManager.snapToTarget(
+        this.targetPosScratch,
+        this.targetQuatScratch,
+        (x, z) => this.terrainManager.sampler.getHeightAt(x, z),
+        (mode) => this.vehicleManager.getCameraAnchor(mode),
+      );
+    }
+    this.pushTelemetry(this.gameLoop?.getFps() ?? 60, this.gameLoop?.getFrameTimeMs() ?? 16.67);
+  }
+
+  public setDrivingOptions(partial: Partial<TruckDrivingOptions>): void {
+    this.drivingOptions = { ...this.drivingOptions, ...partial };
+    this.vehicleManager.setDrivingOptions(partial);
+  }
+
+  public setCargoPreset(id: CargoPresetId): void {
+    this.cargoPreset = id;
+    this.vehicleManager.setCargoPreset(id);
+  }
+
+  public refuelVehicle(): void {
+    this.vehicleManager.getActiveVehicle()?.truckPhysics.refuel();
+  }
+
+  public repairVehicle(): void {
+    this.vehicleManager.getActiveVehicle()?.truckPhysics.repair();
+  }
+
+  public cycleCamera(): CameraMode {
+    if (!this.cameraManager) return 'chase';
+    if (this.cameraManager.isInspectorMode()) {
+      this.setInspectorMode(false);
+      return this.cameraManager.getMode();
+    }
+    const next = this.cameraManager.cycleMode();
+    this.vehicleManager.setCameraMode(next);
+    if (next === 'cockpit') {
+      void this.vehicleManager.ensureInteriorLoaded();
+    }
+    this.eventBus.emit('camera:changed', { mode: next });
+    this.pushTelemetry(this.gameLoop?.getFps() ?? 60, this.gameLoop?.getFrameTimeMs() ?? 16.67);
+    return next;
+  }
+
+  public setCameraMode(mode: Exclude<CameraMode, 'inspector'>): CameraMode {
+    if (!this.cameraManager) return mode;
+    const next = this.cameraManager.setCameraMode(mode);
+    this.vehicleManager.setCameraMode(next);
+    if (next === 'cockpit') {
+      void this.vehicleManager.ensureInteriorLoaded();
+    }
+    if (this.vehicleManager.getTargetTransform(this.targetPosScratch, this.targetQuatScratch)) {
+      this.cameraManager.snapToTarget(
+        this.targetPosScratch,
+        this.targetQuatScratch,
+        (x, z) => this.terrainManager.sampler.getHeightAt(x, z),
+        (camMode) => this.vehicleManager.getCameraAnchor(camMode),
+        this.castObstacleRay,
+      );
+    }
+    this.eventBus.emit('camera:changed', { mode: next });
+    this.pushTelemetry(this.gameLoop?.getFps() ?? 60, this.gameLoop?.getFrameTimeMs() ?? 16.67);
+    return next;
+  }
+
+  public resetCameraLook(): void {
+    this.cameraManager?.resetLook();
+  }
+
+  public setCameraSettings(partial: Partial<CameraSettings>): void {
+    this.cameraSettings = { ...this.cameraSettings, ...partial };
+    this.cameraManager?.applySettings(this.cameraSettings);
+  }
+
+  public setMirrorSettings(partial: Partial<MirrorSettings>): void {
+    this.mirrorSettings = { ...this.mirrorSettings, ...partial };
+    this.vehicleManager.applyMirrorSettings(this.mirrorSettings);
+  }
+
+  public triggerHorn(): void {
+    this.hornUntilMs = performance.now() + 420;
+    this.audioManager.playHorn();
+    this.eventBus.emit('vehicle:horn');
+  }
+
+  public cycleWipers(): 'off' | 'slow' | 'fast' {
+    const mode = this.vehicleManager.cycleWipers();
+    this.eventBus.emit('vehicle:wipers', { mode });
+    return mode;
+  }
+
+  public toggleHeadlights(): boolean {
+    return this.vehicleManager.toggleHeadlights();
+  }
+
+  public toggleTurnSignal(side: 'left' | 'right'): TurnSignalState {
+    return this.vehicleManager.toggleTurnSignal(side);
+  }
+
+  public toggleHazards(): boolean {
+    return this.vehicleManager.toggleHazards();
+  }
+
+  public getRouteMinimapData(): RouteMinimapData {
+    const points = this.roadManager.getMinimapPath(8);
+    const first = points[0] ?? { x: 0, z: 0 };
+    const last = points[points.length - 1] ?? { x: 0, z: 0 };
+    return {
+      points,
+      start: first,
+      summit: last,
+      totalLengthM: Math.round(this.roadManager.sampler.getRouteLength()),
+    };
+  }
+
+  public isInspectorMode(): boolean {
+    return Boolean(this.cameraManager?.isInspectorMode());
+  }
+
+  public setInspectorMode(enabled: boolean): void {
+    if (!this.cameraManager) return;
+    this.cameraManager.setInspectorMode(enabled);
+    this.inputManager.setInspectorMode(enabled);
+    this.vehicleManager.setCameraMode(this.cameraManager.getMode());
+    if (
+      !enabled &&
+      this.vehicleManager.getTargetTransform(this.targetPosScratch, this.targetQuatScratch)
+    ) {
+      this.cameraManager.snapToTarget(
+        this.targetPosScratch,
+        this.targetQuatScratch,
+        (x, z) => this.terrainManager.sampler.getHeightAt(x, z),
+        (mode) => this.vehicleManager.getCameraAnchor(mode),
+        this.castObstacleRay,
+      );
+    }
+    this.eventBus.emit('inspector:changed', { enabled });
+    this.eventBus.emit('camera:changed', { mode: this.cameraManager.getMode() });
+    this.pushTelemetry(this.gameLoop?.getFps() ?? 60, this.gameLoop?.getFrameTimeMs() ?? 16.67);
+  }
+
+  public setInspectorSpeed(speed: number): void {
+    this.cameraManager?.setInspectorSpeed(speed);
+    this.pushTelemetry(this.gameLoop?.getFps() ?? 60, this.gameLoop?.getFrameTimeMs() ?? 16.67);
+  }
+
+  public setTerrainWireframe(enabled: boolean): void {
+    this.terrainManager.setWireframe(enabled);
+    this.roadManager.setWireframe(enabled);
+  }
+
+  public isTerrainWireframe(): boolean {
+    return this.terrainManager.isWireframe();
+  }
+
+  public setShowChunkBounds(enabled: boolean): void {
+    this.terrainManager.setShowChunkBounds(enabled);
+  }
+
+  public isShowChunkBounds(): boolean {
+    return this.terrainManager.isShowChunkBounds();
+  }
+
+  public setRoadDebugFlags(partial: Partial<RoadDebugFlags>): RoadDebugFlags {
+    return this.roadManager.setDebugFlags(partial);
+  }
+
+  public getRoadDebugFlags(): RoadDebugFlags {
+    return this.roadManager.getDebugFlags();
+  }
+
+  public teleportInspector(preset: InspectorTeleportPreset): void {
+    if (!this.cameraManager) return;
+    if (!this.cameraManager.isInspectorMode()) {
+      this.setInspectorMode(true);
+    }
+
+    const { summit } = this.terrainManager.config;
+    if (preset === 'baseCamp') {
+      const start = this.roadManager.sampler.getRoadPositionAt(24);
+      const fwd = this.roadManager.sampler.getRoadDirectionAt(24);
+      this.cameraManager.teleportInspector(
+        start.x - fwd.x * 38,
+        start.y + 18,
+        start.z - fwd.z * 38,
+        start.x + fwd.x * 40,
+        start.y + 2,
+        start.z + fwd.z * 40,
+      );
+    } else if (preset === 'testZone') {
+      const midPos = this.roadManager.sampler.getRoadPositionAt(280);
+      const midFwd = this.roadManager.sampler.getRoadDirectionAt(280);
+      this.cameraManager.teleportInspector(
+        midPos.x - midFwd.x * 58 + 26,
+        midPos.y + 22,
+        midPos.z - midFwd.z * 58 + 26,
+        midPos.x + midFwd.x * 65,
+        midPos.y + 4,
+        midPos.z + midFwd.z * 65,
+      );
+    } else if (preset === 'hairpin') {
+      const hairpins = this.roadManager.getHairpins();
+      const targetHp = hairpins[2] ?? hairpins[0];
+      if (targetHp) {
+        this.cameraManager.teleportInspector(
+          targetHp.x + 85,
+          targetHp.y + 58,
+          targetHp.z + 85,
+          targetHp.x,
+          targetHp.y,
+          targetHp.z,
+        );
+      }
+    } else if (preset === 'corridor' || preset === 'midRoute') {
+      const midDist = this.roadManager.sampler.getRouteLength() * 0.52;
+      const mid = this.roadManager.sampler.getRoadPositionAt(midDist);
+      const dir = this.roadManager.sampler.getRoadDirectionAt(midDist);
+      this.cameraManager.teleportInspector(
+        mid.x - dir.x * 75 + 45,
+        mid.y + 52,
+        mid.z - dir.z * 75 + 45,
+        mid.x,
+        mid.y,
+        mid.z,
+      );
+    } else if (preset === 'aerial') {
+      this.cameraManager.teleportInspector(-520, 920, 420, 560, 260, -860);
+    } else if (preset === 'summit') {
+      const y = this.roadManager.sampler.getRoadElevationAt(
+        this.roadManager.sampler.getRouteLength() - 10,
+      );
+      this.cameraManager.teleportInspector(
+        summit.x - 85,
+        y + 42,
+        summit.z + 85,
+        summit.x,
+        y,
+        summit.z,
+      );
+    }
+  }
+
+  public setQualityPreset(preset: QualityPreset, manual = true): void {
+    this.qualityManager.setPreset(preset, manual);
+    this.performanceManager.syncFromProfile();
+    this.applyCurrentQuality(manual);
+    this.pushTelemetry(this.gameLoop?.getFps() ?? 60, this.gameLoop?.getFrameTimeMs() ?? 16.67);
+  }
+
+  public setAutoQuality(enabled: boolean): void {
+    this.qualityManager.setAutoAdaptive(enabled);
+  }
+
+  public setPhysicsDebug(enabled: boolean): void {
+    this.physicsWorld.setDebugEnabled(enabled, this.sceneManager?.scene);
+    if (enabled) {
+      this.physicsWorld.updateDebugVisuals();
+    }
+  }
+
+  public setKeyBindings(bindings: KeyBindings): void {
+    this.inputManager.updateBindings(bindings);
+  }
+
+  public setAudioSettings(audio: AudioSettings): void {
+    this.audioManager.applySettings(audio);
+  }
+
+  public setTouchControl(key: TouchControlKey, active: boolean): void {
+    this.inputManager.setTouchControl(key, active);
+  }
+
+  public setTouchAnalogSteer(value: number | null): void {
+    this.inputManager.setTouchAnalogSteer(value);
+  }
+
+  public setTouchSensitivity(sensitivity: number): void {
+    this.inputManager.setTouchSensitivity(sensitivity);
+  }
+
+  private applyCurrentQuality(manual = false): void {
+    const profile = this.qualityManager.getProfile();
+    this.renderer?.applyQuality(profile, this.performanceManager.getEffectiveRenderScale());
+    this.lightingManager?.applyQuality(profile);
+    this.sceneManager?.applyQuality(profile);
+    this.terrainManager.applyQuality(profile);
+    this.roadManager.applyQuality(profile);
+    this.visualTestZone.applyQuality(profile);
+    this.vehicleManager.applyQuality(profile);
+    if (this.sceneManager && this.cameraManager) {
+      this.postProcessing?.applyQuality(
+        profile,
+        this.sceneManager.scene,
+        this.cameraManager.camera,
+      );
+    }
+    this.eventBus.emit('quality:changed', { preset: profile.preset, profile, manual });
+  }
+
+  private pushTelemetry(fps: number, frameTimeMs: number): void {
+    const profile = this.qualityManager.getProfile();
+    const hasVehicle = this.vehicleManager.getTargetTransform(
+      this.targetPosScratch,
+      this.targetQuatScratch,
+    );
+    const focusPos = this.cameraManager?.isInspectorMode()
+      ? this.cameraManager.camera.position
+      : hasVehicle
+        ? this.targetPosScratch
+        : this.streamFocusScratch;
+
+    const terrainStats = this.terrainManager.getStats(focusPos);
+    const roadStats = this.roadManager.getStats(focusPos);
+    const groundAtVehicle = hasVehicle
+      ? this.terrainManager.sampler.getHeightAt(this.targetPosScratch.x, this.targetPosScratch.z)
+      : terrainStats.currentElevation;
+
+    this.telemetrySnapshot.fps = Math.round(fps);
+    this.telemetrySnapshot.frameTimeMs = Number(frameTimeMs.toFixed(1));
+    this.telemetrySnapshot.speedKmh = Math.round(this.vehicleManager.getSpeedKmh());
+    this.telemetrySnapshot.qualityPreset = profile.preset;
+    this.telemetrySnapshot.renderScale = this.performanceManager.getEffectiveRenderScale();
+    this.telemetrySnapshot.physicsStatus = this.physicsWorld.getStatus();
+    this.telemetrySnapshot.cameraMode = this.cameraManager?.getMode() ?? 'chase';
+    this.telemetrySnapshot.handbrake = this.inputManager.getState().handbrake;
+    this.telemetrySnapshot.drawCalls = this.performanceManager.getDrawCalls();
+    this.telemetrySnapshot.triangles = this.performanceManager.getTriangles();
+    this.telemetrySnapshot.workerReady = this.terrainManager.generator.isWorkerReady();
+    this.telemetrySnapshot.activeDynamicBodies = this.physicsWorld.getActiveDynamicBodyCount();
+    this.telemetrySnapshot.collisionCount = this.physicsWorld.collisionManager.getTotalCollisions();
+    this.telemetrySnapshot.elevationM = Math.round(terrainStats.currentElevation);
+    this.telemetrySnapshot.slopeDeg = Number(terrainStats.currentSlopeDeg.toFixed(1));
+    this.telemetrySnapshot.surfaceType = terrainStats.currentSurfaceType;
+    this.telemetrySnapshot.loadedChunks = terrainStats.loadedChunks;
+    this.telemetrySnapshot.activeColliders = terrainStats.activeColliders;
+    this.telemetrySnapshot.pendingTerrainJobs = terrainStats.pendingJobs;
+    this.telemetrySnapshot.inspectorMode = Boolean(this.cameraManager?.isInspectorMode());
+    this.telemetrySnapshot.inspectorSpeed = this.cameraManager?.getInspectorSpeed() ?? 85;
+    this.telemetrySnapshot.terrainSeed = terrainStats.seed;
+    this.telemetrySnapshot.vehicleX = hasVehicle ? Number(this.targetPosScratch.x.toFixed(1)) : 0;
+    this.telemetrySnapshot.vehicleY = hasVehicle ? Number(this.targetPosScratch.y.toFixed(2)) : 0;
+    this.telemetrySnapshot.vehicleZ = hasVehicle ? Number(this.targetPosScratch.z.toFixed(1)) : 0;
+    this.telemetrySnapshot.terrainHeightAtVehicle = Number(groundAtVehicle.toFixed(2));
+    this.telemetrySnapshot.routeLengthM = roadStats.routeLengthM;
+    this.telemetrySnapshot.roadDistanceM = roadStats.currentRoadDistanceM;
+    this.telemetrySnapshot.roadElevationM = roadStats.currentRoadElevationM;
+    this.telemetrySnapshot.roadSlopeDeg = roadStats.currentRoadSlopeDeg;
+    this.telemetrySnapshot.roadSegmentIndex = roadStats.currentSegmentIndex;
+    this.telemetrySnapshot.hairpinCount = roadStats.hairpinCount;
+    this.telemetrySnapshot.activeRoadColliders = roadStats.activeRoadColliders;
+    this.telemetrySnapshot.onRoad = roadStats.onRoad;
+    const vegStats = this.visualTestZone.getStats();
+    this.telemetrySnapshot.vegetationInstances = vegStats.totalInstances;
+    this.telemetrySnapshot.vegDrawCalls = vegStats.drawCalls;
+    this.telemetrySnapshot.hdriActive = this.hdriActive;
+    this.telemetrySnapshot.postFxMode = this.postProcessing?.getActiveMode() ?? 'off';
+
+    const timings = this.performanceManager.getSubsystemTimings();
+    this.telemetrySnapshot.physicsMs = timings.physicsMs;
+    this.telemetrySnapshot.terrainMs = timings.terrainMs;
+    this.telemetrySnapshot.roadMs = timings.roadMs;
+    this.telemetrySnapshot.vegetationMs = timings.vegetationMs;
+    this.telemetrySnapshot.renderMs = timings.renderMs;
+    this.telemetrySnapshot.physicsTestMode = this.physicsTestTrack.isMounted();
+    if (hasVehicle) {
+      this.headingScratch.set(0, 0, -1).applyQuaternion(this.targetQuatScratch);
+      const rawDeg = (Math.atan2(this.headingScratch.x, -this.headingScratch.z) * 180) / Math.PI;
+      this.telemetrySnapshot.headingDeg = Math.round((rawDeg + 360) % 360);
+    } else {
+      this.telemetrySnapshot.headingDeg = 0;
+    }
+    const cockpitStatus = this.vehicleManager.getCockpitStatus();
+    const lightState = this.vehicleManager.getLightingState();
+    this.telemetrySnapshot.wiperMode = cockpitStatus.wiperMode;
+    this.telemetrySnapshot.headlightsOn = lightState.headlightsOn;
+    this.telemetrySnapshot.turnSignal = lightState.turnSignal;
+    this.telemetrySnapshot.hazardLightsOn = lightState.hazardLightsOn;
+    this.telemetrySnapshot.mirrorsActive = cockpitStatus.mirrorsActive;
+    this.telemetrySnapshot.mirrorFpsHz = cockpitStatus.mirrorFpsHz;
+    this.telemetrySnapshot.hornActive = performance.now() < this.hornUntilMs;
+    this.telemetrySnapshot.vehicle =
+      this.vehicleManager.getVehicleTelemetry() ?? createEmptyVehicleTelemetry();
+
+    const snapshotCopy = { ...this.telemetrySnapshot };
+    (globalThis as typeof globalThis & { __HTS_METRICS__?: EngineTelemetry }).__HTS_METRICS__ =
+      snapshotCopy;
+    this.options.onTelemetry?.(snapshotCopy);
+  }
+
+  private reportProgress(stage: InitStage, loaded: number, total: number, label: string): void {
+    const progress: LoadingProgress = {
+      stage,
+      loaded,
+      total,
+      ratio: loaded / total,
+      label,
+    };
+    this.eventBus.emit('loading:progress', progress);
+    this.options.onProgress?.(progress);
+  }
+
+  private normalizeError(err: unknown): EngineError {
+    if (err && typeof err === 'object' && 'code' in err && 'message' in err) {
+      return err as EngineError;
+    }
+    return {
+      code: 'RUNTIME_ERROR',
+      title: 'Simulation Engine Error',
+      message: err instanceof Error ? err.message : String(err),
+      recoverable: true,
+    };
+  }
+
+  public dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.ready = false;
+
+    for (const unsub of this.unsubscribers) {
+      unsub();
+    }
+    this.unsubscribers = [];
+
+    this.gameLoop?.stop();
+    this.gameLoop = null;
+
+    this.inputManager.detach();
+    this.cameraManager?.dispose();
+    this.cameraManager = null;
+    this.vehicleManager.dispose();
+    this.physicsTestTrack.unmount(this.physicsWorld);
+    this.visualTestZone.dispose();
+    this.roadManager.dispose();
+    this.terrainManager.dispose();
+    this.lodManager.clear();
+    this.postProcessing?.dispose();
+    this.postProcessing = null;
+    this.lightingManager?.dispose();
+    this.lightingManager = null;
+    this.sceneManager?.dispose();
+    this.sceneManager = null;
+    this.physicsWorld.dispose();
+    this.resourceManager.disposeAll();
+    this.audioManager.dispose();
+    this.renderer?.dispose();
+    this.renderer = null;
+    this.eventBus.clear();
+  }
+}

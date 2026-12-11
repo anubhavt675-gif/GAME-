@@ -1,0 +1,257 @@
+import { create } from 'zustand';
+import { persist } from 'zustand/middleware';
+import { DEFAULT_KEY_BINDINGS } from '@controls/KeyboardController';
+import type { MissionState } from '@gameplay/missions';
+import {
+  DEFAULT_DRIVING_OPTIONS,
+  type CargoPresetId,
+  type TruckDrivingOptions,
+} from '@physics/vehicle/VehiclePhysicsConfig';
+import { type CameraSettings, DEFAULT_CAMERA_SETTINGS } from '@rendering/cameras/CameraConfig';
+import type { AudioSettings, EngineError, GameStatus } from '@/types/engine';
+import type { QualityPreset } from '@/types/graphics';
+import type { KeyBindings, TouchSteeringStyle } from '@/types/input';
+import { detectHardwareCapabilities } from '@utils/webgl';
+import { DEFAULT_MIRROR_SETTINGS, type MirrorSettings } from '@vehicles/interior/MirrorSystem';
+
+export type ActiveModal = 'none' | 'settings' | 'controls' | 'credits';
+
+interface GameStoreState {
+  // Low-frequency runtime status
+  status: GameStatus;
+  loadingProgress: number;
+  loadingLabel: string;
+  error: EngineError | null;
+  contextLost: boolean;
+  hasSavedSession: boolean;
+  activeModal: ActiveModal;
+  missionState: MissionState | null;
+
+  // Persisted player preferences
+  qualityPreset: QualityPreset;
+  manualQualityOverride: boolean;
+  autoQuality: boolean;
+  audio: AudioSettings;
+  keyBindings: KeyBindings;
+  showPhysicsDebug: boolean;
+  drivingOptions: TruckDrivingOptions;
+  cargoPreset: CargoPresetId;
+  cameraSettings: CameraSettings;
+  mirrorSettings: MirrorSettings;
+  hudVisible: boolean;
+  cockpitMinimalHud: boolean;
+  touchSteeringStyle: TouchSteeringStyle;
+  touchSensitivity: number;
+  forceTouchControls: boolean;
+
+  // Actions
+  startSession: () => void;
+  setPlaying: () => void;
+  setPaused: (paused: boolean) => void;
+  returnToMenu: () => void;
+  setLoadingProgress: (ratio: number, label: string) => void;
+  setError: (error: EngineError | null) => void;
+  setContextLost: (lost: boolean) => void;
+  setActiveModal: (modal: ActiveModal) => void;
+  setQualityPreset: (preset: QualityPreset, manual?: boolean) => void;
+  setAutoQuality: (enabled: boolean) => void;
+  setAudioSettings: (patch: Partial<AudioSettings>) => void;
+  setKeyBindings: (bindings: KeyBindings) => void;
+  resetKeyBindings: () => void;
+  setShowPhysicsDebug: (enabled: boolean) => void;
+  setDrivingOptions: (patch: Partial<TruckDrivingOptions>) => void;
+  setCargoPreset: (preset: CargoPresetId) => void;
+  setCameraSettings: (patch: Partial<CameraSettings>) => void;
+  setMirrorSettings: (patch: Partial<MirrorSettings>) => void;
+  setHudVisible: (visible: boolean) => void;
+  setCockpitMinimalHud: (minimal: boolean) => void;
+  setTouchSteeringStyle: (style: TouchSteeringStyle) => void;
+  setTouchSensitivity: (sensitivity: number) => void;
+  setForceTouchControls: (force: boolean) => void;
+}
+
+const initialCapabilities = detectHardwareCapabilities();
+
+export const useGameStore = create<GameStoreState>()(
+  persist(
+    (set) => ({
+      status: 'menu',
+      loadingProgress: 0,
+      loadingLabel: 'Standby',
+      error: null,
+      contextLost: false,
+      hasSavedSession: false,
+      activeModal: 'none',
+      missionState: null,
+
+      qualityPreset: initialCapabilities.recommendedPreset,
+      manualQualityOverride: false,
+      autoQuality: true,
+      audio: {
+        master: 0.8,
+        engine: 0.8,
+        ambient: 0.65,
+        ui: 0.75,
+        muted: false,
+      },
+      keyBindings: DEFAULT_KEY_BINDINGS,
+      showPhysicsDebug: false,
+      drivingOptions: DEFAULT_DRIVING_OPTIONS,
+      cargoPreset: 'empty',
+      cameraSettings: { ...DEFAULT_CAMERA_SETTINGS },
+      mirrorSettings: { ...DEFAULT_MIRROR_SETTINGS },
+      hudVisible: true,
+      cockpitMinimalHud: true,
+      touchSteeringStyle: 'buttons',
+      touchSensitivity: 1.0,
+      forceTouchControls: false,
+
+      startSession: () =>
+        set({
+          status: 'loading',
+          loadingProgress: 0.05,
+          loadingLabel: 'Preparing engine subsystems...',
+          error: null,
+          contextLost: false,
+          activeModal: 'none',
+        }),
+
+      setPlaying: () =>
+        set({
+          status: 'playing',
+          loadingProgress: 1,
+          loadingLabel: 'Ready',
+        }),
+
+      setPaused: (paused) =>
+        set((state) => {
+          if (state.status === 'error' || state.status === 'menu') return state;
+          return { status: paused ? 'paused' : 'playing' };
+        }),
+
+      returnToMenu: () =>
+        set({
+          status: 'menu',
+          loadingProgress: 0,
+          loadingLabel: 'Standby',
+          error: null,
+          contextLost: false,
+          activeModal: 'none',
+        }),
+
+      setLoadingProgress: (ratio, label) =>
+        set({
+          loadingProgress: ratio,
+          loadingLabel: label,
+        }),
+
+      setError: (error) =>
+        set((state) => ({
+          error,
+          status: error ? 'error' : state.status,
+        })),
+
+      setContextLost: (lost) => set({ contextLost: lost }),
+
+      setActiveModal: (activeModal) => set({ activeModal }),
+
+      setQualityPreset: (qualityPreset, manual = true) =>
+        set({
+          qualityPreset,
+          manualQualityOverride: manual,
+        }),
+
+      setAutoQuality: (autoQuality) =>
+        set((state) => ({
+          autoQuality,
+          manualQualityOverride: autoQuality ? false : state.manualQualityOverride,
+        })),
+
+      setAudioSettings: (patch) =>
+        set((state) => ({
+          audio: { ...state.audio, ...patch },
+        })),
+
+      setKeyBindings: (keyBindings) => set({ keyBindings }),
+
+      resetKeyBindings: () => set({ keyBindings: DEFAULT_KEY_BINDINGS }),
+
+      setShowPhysicsDebug: (showPhysicsDebug) => set({ showPhysicsDebug }),
+
+      setDrivingOptions: (patch) =>
+        set((state) => ({
+          drivingOptions: { ...state.drivingOptions, ...patch },
+        })),
+
+      setCargoPreset: (cargoPreset) => set({ cargoPreset }),
+
+      setCameraSettings: (patch) =>
+        set((state) => ({
+          cameraSettings: { ...state.cameraSettings, ...patch },
+        })),
+
+      setMirrorSettings: (patch) =>
+        set((state) => ({
+          mirrorSettings: { ...state.mirrorSettings, ...patch },
+        })),
+
+      setHudVisible: (hudVisible) => set({ hudVisible }),
+
+      setCockpitMinimalHud: (cockpitMinimalHud) => set({ cockpitMinimalHud }),
+
+      setTouchSteeringStyle: (touchSteeringStyle) => set({ touchSteeringStyle }),
+
+      setTouchSensitivity: (touchSensitivity) => set({ touchSensitivity }),
+
+      setForceTouchControls: (forceTouchControls) => set({ forceTouchControls }),
+    }),
+    {
+      name: 'hts3d-preferences-v1',
+      partialize: (state) => ({
+        qualityPreset: state.qualityPreset,
+        manualQualityOverride: state.manualQualityOverride,
+        autoQuality: state.autoQuality,
+        audio: state.audio,
+        keyBindings: state.keyBindings,
+        showPhysicsDebug: state.showPhysicsDebug,
+        drivingOptions: state.drivingOptions,
+        cargoPreset: state.cargoPreset,
+        cameraSettings: state.cameraSettings,
+        mirrorSettings: state.mirrorSettings,
+        hudVisible: state.hudVisible,
+        cockpitMinimalHud: state.cockpitMinimalHud,
+        touchSteeringStyle: state.touchSteeringStyle,
+        touchSensitivity: state.touchSensitivity,
+        forceTouchControls: state.forceTouchControls,
+      }),
+      merge: (persisted, current) => {
+        const p = (persisted as Partial<GameStoreState> | undefined) ?? {};
+        return {
+          ...current,
+          ...p,
+          audio: {
+            ...current.audio,
+            ...(p.audio ?? {}),
+          },
+          keyBindings: {
+            ...DEFAULT_KEY_BINDINGS,
+            ...(p.keyBindings ?? {}),
+          },
+          drivingOptions: {
+            ...DEFAULT_DRIVING_OPTIONS,
+            ...(p.drivingOptions ?? {}),
+          },
+          cameraSettings: {
+            ...DEFAULT_CAMERA_SETTINGS,
+            ...(p.cameraSettings ?? {}),
+          },
+          mirrorSettings: {
+            ...DEFAULT_MIRROR_SETTINGS,
+            ...(p.mirrorSettings ?? {}),
+          },
+          cargoPreset: p.cargoPreset ?? current.cargoPreset,
+        };
+      },
+    },
+  ),
+);

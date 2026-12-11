@@ -1,0 +1,163 @@
+{
+  "id": "indian-cargo-truck",
+  "name": "Shivalik 1618 6x4 Indian Cargo Truck",
+  "version": "1.0.0",
+  "dimensionsM": {
+    "width": 2.48,
+    "height": 3.48,
+    "length": 8.44,
+    "wheelRadius": 0.52
+  },
+  "physicsCollider": {
+    "width": 2.48,
+    "height": 1.0,
+    "length": 8.44,
+    "visualOffsetY": -1.02
+  },
+  "normalization": {
+    "scale": [
+      1,
+      1,
+      1
+    ],
+    "rotationY": 0,
+    "offset": [
+      0,
+      0,
+      0
+    ]
+  },
+  "lods": {
+    "HIGH": "/assets/vehicles/indian-cargo-truck/truck.glb",
+    "MEDIUM": "/assets/vehicles/indian-cargo-truck/lod/truck_med.glb",
+    "LOW": "/assets/vehicles/indian-cargo-truck/lod/truck_low.glb"
+  },
+  "interiorUrl": "/assets/vehicles/indian-cargo-truck/lod/truck_interior.glb",
+  "wheelPositions": {
+    "frontLeft": [
+      -1.06,
+      0.52,
+      -2.55
+    ],
+    "frontRight": [
+      1.06,
+      0.52,
+      -2.55
+    ],
+    "middleLeft": [
+      -1.02,
+      0.52,
+      1.35
+    ],
+    "middleRight": [
+      1.02,
+      0.52,
+      1.35
+    ],
+    "rearLeft": [
+      -1.02,
+      0.52,
+      2.75
+    ],
+    "rearRight": [
+      1.02,
+      0.52,
+      2.75
+    ]
+  },
+  "nodeAliases": {
+    "root": [
+      "TruckRoot",
+      "RootNode"
+    ],
+    "chassis": [
+      "Chassis",
+      "Frame"
+    ],
+    "cabin": [
+      "Cabin",
+      "Cab"
+    ],
+    "cargo": [
+      "CargoBody",
+      "Cargo",
+      "Bed"
+    ],
+    "interior": [
+      "Interior",
+      "CabinInterior"
+    ],
+    "steeringWheel": [
+      "SteeringWheel",
+      "Steering_Wheel"
+    ],
+    "frontLeftWheel": [
+      "FrontLeftWheel",
+      "Wheel_FL",
+      "FL_Wheel"
+    ],
+    "frontRightWheel": [
+      "FrontRightWheel",
+      "Wheel_FR",
+      "FR_Wheel"
+    ],
+    "middleLeftWheel": [
+      "MiddleLeftWheel",
+      "Wheel_ML",
+      "ML_Wheel"
+    ],
+    "middleRightWheel": [
+      "MiddleRightWheel",
+      "Wheel_MR",
+      "MR_Wheel"
+    ],
+    "rearLeftWheel": [
+      "RearLeftWheel",
+      "Wheel_RL",
+      "RL_Wheel"
+    ],
+    "rearRightWheel": [
+      "RearRightWheel",
+      "Wheel_RR",
+      "RR_Wheel"
+    ],
+    "headlights": [
+      "Headlights"
+    ],
+    "brakeLights": [
+      "BrakeLights",
+      "TailLights"
+    ],
+    "indicators": [
+      "Indicators",
+      "TurnSignals"
+    ],
+    "mirrors": [
+      "Mirrors"
+    ],
+    "exhaust": [
+      "Exhaust"
+    ],
+    "cameraAnchors": [
+      "CameraAnchors"
+    ]
+  },
+  "stats": {
+    "truck.glb": {
+      "tris": 43368,
+      "kb": 2149.6
+    },
+    "truck_med.glb": {
+      "tris": 17812,
+      "kb": 1243.6
+    },
+    "truck_low.glb": {
+      "tris": 7692,
+      "kb": 775.5
+    },
+    "truck_interior.glb": {
+      "tris": 3724,
+      "kb": 607.9
+    }
+  }
+}

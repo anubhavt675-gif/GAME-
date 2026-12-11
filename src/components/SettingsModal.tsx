@@ -1,0 +1,495 @@
+import { QUALITY_PRESET_ORDER, QUALITY_PROFILES } from '@optimization/QualityManager';
+import { CARGO_PRESETS, type CargoPresetId } from '@physics/vehicle/VehiclePhysicsConfig';
+import { useGameStore } from '@stores/useGameStore';
+import type { QualityPreset } from '@/types/graphics';
+import type { MirrorQualitySetting } from '@vehicles/interior/MirrorSystem';
+
+interface SettingsModalProps {
+  onClose: () => void;
+}
+
+const CARGO_ORDER: CargoPresetId[] = ['empty', 'light', 'medium', 'heavy'];
+
+export function SettingsModal({ onClose }: SettingsModalProps) {
+  const qualityPreset = useGameStore((s) => s.qualityPreset);
+  const autoQuality = useGameStore((s) => s.autoQuality);
+  const audio = useGameStore((s) => s.audio);
+  const showPhysicsDebug = useGameStore((s) => s.showPhysicsDebug);
+  const drivingOptions = useGameStore((s) => s.drivingOptions);
+  const cargoPreset = useGameStore((s) => s.cargoPreset);
+  const cameraSettings = useGameStore((s) => s.cameraSettings);
+  const mirrorSettings = useGameStore((s) => s.mirrorSettings);
+  const hudVisible = useGameStore((s) => s.hudVisible);
+  const cockpitMinimalHud = useGameStore((s) => s.cockpitMinimalHud);
+  const touchSteeringStyle = useGameStore((s) => s.touchSteeringStyle);
+  const touchSensitivity = useGameStore((s) => s.touchSensitivity);
+  const forceTouchControls = useGameStore((s) => s.forceTouchControls);
+
+  const setQualityPreset = useGameStore((s) => s.setQualityPreset);
+  const setAutoQuality = useGameStore((s) => s.setAutoQuality);
+  const setAudioSettings = useGameStore((s) => s.setAudioSettings);
+  const setShowPhysicsDebug = useGameStore((s) => s.setShowPhysicsDebug);
+  const setDrivingOptions = useGameStore((s) => s.setDrivingOptions);
+  const setCargoPreset = useGameStore((s) => s.setCargoPreset);
+  const setCameraSettings = useGameStore((s) => s.setCameraSettings);
+  const setMirrorSettings = useGameStore((s) => s.setMirrorSettings);
+  const setHudVisible = useGameStore((s) => s.setHudVisible);
+  const setCockpitMinimalHud = useGameStore((s) => s.setCockpitMinimalHud);
+  const setTouchSteeringStyle = useGameStore((s) => s.setTouchSteeringStyle);
+  const setTouchSensitivity = useGameStore((s) => s.setTouchSensitivity);
+  const setForceTouchControls = useGameStore((s) => s.setForceTouchControls);
+
+  const handleSelectPreset = (preset: QualityPreset): void => {
+    setQualityPreset(preset, true);
+  };
+
+  return (
+    <div className="overlay-backdrop" role="dialog" aria-modal="true" aria-label="Settings">
+      <div className="panel-card">
+        <div className="panel-header">
+          <h2 className="panel-title">Settings</h2>
+          <button type="button" className="panel-close-btn" onClick={onClose}>
+            Close
+          </button>
+        </div>
+
+        <div className="form-group">
+          <div className="form-label-row">
+            <span>Graphics Quality Preset</span>
+            <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
+              {QUALITY_PROFILES[qualityPreset].label}
+            </span>
+          </div>
+          <div className="preset-grid">
+            {QUALITY_PRESET_ORDER.map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                className={`preset-btn ${qualityPreset === preset ? 'preset-btn--active' : ''}`}
+                onClick={() => handleSelectPreset(preset)}
+              >
+                {preset}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="toggle-row">
+          <span>Auto-Adaptive Performance Scaling</span>
+          <button
+            type="button"
+            className={`key-cap-btn ${autoQuality ? 'key-cap-btn--listening' : ''}`}
+            onClick={() => setAutoQuality(!autoQuality)}
+          >
+            {autoQuality ? 'ON' : 'OFF'}
+          </button>
+        </div>
+
+        <div className="toggle-row" style={{ marginBottom: 18 }}>
+          <span>Physics Collider Debug Wireframes</span>
+          <button
+            type="button"
+            className={`key-cap-btn ${showPhysicsDebug ? 'key-cap-btn--listening' : ''}`}
+            onClick={() => setShowPhysicsDebug(!showPhysicsDebug)}
+          >
+            {showPhysicsDebug ? 'ON' : 'OFF'}
+          </button>
+        </div>
+
+        <div className="form-group">
+          <div className="form-label-row">
+            <span>Transmission Mode</span>
+            <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
+              {drivingOptions.transmission === 'automatic' ? 'Automatic (6-Spd)' : 'Manual (Q / T)'}
+            </span>
+          </div>
+          <div className="preset-grid" style={{ gridTemplateColumns: '1fr 1fr' }}>
+            {(['automatic', 'manual'] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                className={`preset-btn ${drivingOptions.transmission === mode ? 'preset-btn--active' : ''}`}
+                onClick={() => setDrivingOptions({ transmission: mode })}
+              >
+                {mode.toUpperCase()}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="form-group">
+          <div className="form-label-row">
+            <span>Cargo Load Preset</span>
+            <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
+              {(CARGO_PRESETS[cargoPreset].massKg / 1000).toFixed(1)} t payload
+            </span>
+          </div>
+          <div className="preset-grid">
+            {CARGO_ORDER.map((id) => (
+              <button
+                key={id}
+                type="button"
+                className={`preset-btn ${cargoPreset === id ? 'preset-btn--active' : ''}`}
+                onClick={() => setCargoPreset(id)}
+              >
+                {CARGO_PRESETS[id].label.toUpperCase()}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="toggle-row">
+          <span>Hill-Start Assist</span>
+          <button
+            type="button"
+            className={`key-cap-btn ${drivingOptions.hillStartAssist ? 'key-cap-btn--listening' : ''}`}
+            onClick={() => setDrivingOptions({ hillStartAssist: !drivingOptions.hillStartAssist })}
+          >
+            {drivingOptions.hillStartAssist ? 'ON' : 'OFF'}
+          </button>
+        </div>
+
+        <div className="toggle-row">
+          <span>ABS &amp; Traction Stability</span>
+          <button
+            type="button"
+            className={`key-cap-btn ${drivingOptions.absAssist ? 'key-cap-btn--listening' : ''}`}
+            onClick={() =>
+              setDrivingOptions({
+                absAssist: !drivingOptions.absAssist,
+                tractionAssist: !drivingOptions.absAssist,
+              })
+            }
+          >
+            {drivingOptions.absAssist ? 'ON' : 'OFF'}
+          </button>
+        </div>
+
+        <div className="toggle-row">
+          <span>Engine Stall Difficulty</span>
+          <button
+            type="button"
+            className={`key-cap-btn ${drivingOptions.stallEnabled ? 'key-cap-btn--listening' : ''}`}
+            onClick={() => setDrivingOptions({ stallEnabled: !drivingOptions.stallEnabled })}
+          >
+            {drivingOptions.stallEnabled ? 'ON' : 'OFF'}
+          </button>
+        </div>
+
+        <div className="toggle-row" style={{ marginBottom: 18 }}>
+          <span>Fuel Consumption Simulation</span>
+          <button
+            type="button"
+            className={`key-cap-btn ${drivingOptions.fuelEnabled ? 'key-cap-btn--listening' : ''}`}
+            onClick={() => setDrivingOptions({ fuelEnabled: !drivingOptions.fuelEnabled })}
+          >
+            {drivingOptions.fuelEnabled ? 'ON' : 'OFF'}
+          </button>
+        </div>
+
+        <div className="form-group">
+          <div className="form-label-row">
+            <span>Master Volume</span>
+            <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
+              {Math.round(audio.master * 100)}%
+            </span>
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={audio.master}
+            onChange={(e) => setAudioSettings({ master: Number(e.target.value) })}
+            className="range-input"
+          />
+        </div>
+
+        <div className="form-group">
+          <div className="form-label-row">
+            <span>Engine Channel</span>
+            <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
+              {Math.round(audio.engine * 100)}%
+            </span>
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={audio.engine}
+            onChange={(e) => setAudioSettings({ engine: Number(e.target.value) })}
+            className="range-input"
+          />
+        </div>
+
+        <div className="form-group">
+          <div className="form-label-row">
+            <span>Ambient Channel</span>
+            <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
+              {Math.round(audio.ambient * 100)}%
+            </span>
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={audio.ambient}
+            onChange={(e) => setAudioSettings({ ambient: Number(e.target.value) })}
+            className="range-input"
+          />
+        </div>
+
+        <div className="toggle-row" style={{ borderBottom: 'none' }}>
+          <span>Mute All Audio</span>
+          <button
+            type="button"
+            className={`key-cap-btn ${audio.muted ? 'key-cap-btn--listening' : ''}`}
+            onClick={() => setAudioSettings({ muted: !audio.muted })}
+          >
+            {audio.muted ? 'MUTED' : 'ACTIVE'}
+          </button>
+        </div>
+
+        <div
+          style={{
+            marginTop: 18,
+            paddingTop: 14,
+            borderTop: '1px solid var(--border-subtle)',
+          }}
+        >
+          <div className="form-label-row" style={{ marginBottom: 10 }}>
+            <span style={{ color: 'var(--accent-ochre)', fontWeight: 600 }}>
+              CAMERA, COCKPIT &amp; HUD
+            </span>
+          </div>
+
+          <div className="form-group">
+            <div className="form-label-row">
+              <span>Default Driving Camera</span>
+            </div>
+            <div className="preset-grid" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
+              {(
+                [
+                  { id: 'chase', label: 'CHASE' },
+                  { id: 'cockpit', label: 'COCKPIT' },
+                  { id: 'hood', label: 'BONNET' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={`preset-btn ${cameraSettings.defaultMode === opt.id ? 'preset-btn--active' : ''}`}
+                  onClick={() => setCameraSettings({ defaultMode: opt.id })}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="form-group">
+            <div className="form-label-row">
+              <span>Camera Field of View (FOV)</span>
+              <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
+                {Math.round(cameraSettings.fov)}°
+              </span>
+            </div>
+            <input
+              type="range"
+              min={50}
+              max={80}
+              step={1}
+              value={cameraSettings.fov}
+              onChange={(e) => setCameraSettings({ fov: Number(e.target.value) })}
+              className="range-input"
+            />
+          </div>
+
+          <div className="form-group">
+            <div className="form-label-row">
+              <span>Look &amp; Orbit Sensitivity</span>
+              <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
+                {cameraSettings.sensitivity.toFixed(1)}x
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0.4}
+              max={2.0}
+              step={0.1}
+              value={cameraSettings.sensitivity}
+              onChange={(e) => setCameraSettings({ sensitivity: Number(e.target.value) })}
+              className="range-input"
+            />
+          </div>
+
+          <div className="form-group">
+            <div className="form-label-row">
+              <span>Chase Camera Distance</span>
+              <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
+                {cameraSettings.chaseDistance.toFixed(1)} m
+              </span>
+            </div>
+            <input
+              type="range"
+              min={9.5}
+              max={22.0}
+              step={0.5}
+              value={cameraSettings.chaseDistance}
+              onChange={(e) => setCameraSettings({ chaseDistance: Number(e.target.value) })}
+              className="range-input"
+            />
+          </div>
+
+          <div className="form-group">
+            <div className="form-label-row">
+              <span>Cabin Vibration Intensity</span>
+              <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
+                {Math.round(cameraSettings.shakeIntensity * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={cameraSettings.shakeIntensity}
+              onChange={(e) => setCameraSettings({ shakeIntensity: Number(e.target.value) })}
+              className="range-input"
+            />
+          </div>
+
+          <div className="toggle-row">
+            <span>Cockpit Head Inertia</span>
+            <button
+              type="button"
+              className={`key-cap-btn ${cameraSettings.headMovement ? 'key-cap-btn--listening' : ''}`}
+              onClick={() => setCameraSettings({ headMovement: !cameraSettings.headMovement })}
+            >
+              {cameraSettings.headMovement ? 'ON' : 'OFF'}
+            </button>
+          </div>
+
+          <div className="toggle-row">
+            <span>Auto-Recenter Look &amp; Orbit</span>
+            <button
+              type="button"
+              className={`key-cap-btn ${cameraSettings.autoRecenter ? 'key-cap-btn--listening' : ''}`}
+              onClick={() => setCameraSettings({ autoRecenter: !cameraSettings.autoRecenter })}
+            >
+              {cameraSettings.autoRecenter ? 'ON' : 'OFF'}
+            </button>
+          </div>
+
+          <div className="toggle-row">
+            <span>Invert Camera Pitch (Look Y)</span>
+            <button
+              type="button"
+              className={`key-cap-btn ${cameraSettings.invertLook ? 'key-cap-btn--listening' : ''}`}
+              onClick={() => setCameraSettings({ invertLook: !cameraSettings.invertLook })}
+            >
+              {cameraSettings.invertLook ? 'INVERTED' : 'NORMAL'}
+            </button>
+          </div>
+
+          <div className="form-group" style={{ marginTop: 14 }}>
+            <div className="form-label-row">
+              <span>Cockpit Mirror Quality</span>
+              <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
+                {mirrorSettings.quality}
+              </span>
+            </div>
+            <div className="preset-grid" style={{ gridTemplateColumns: 'repeat(5, 1fr)' }}>
+              {(['AUTO', 'HIGH', 'MEDIUM', 'LOW', 'OFF'] as MirrorQualitySetting[]).map((q) => (
+                <button
+                  key={q}
+                  type="button"
+                  className={`preset-btn ${mirrorSettings.quality === q ? 'preset-btn--active' : ''}`}
+                  onClick={() => setMirrorSettings({ enabled: q !== 'OFF', quality: q })}
+                >
+                  {q}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="toggle-row">
+            <span>Minimal HUD Inside Cockpit</span>
+            <button
+              type="button"
+              className={`key-cap-btn ${cockpitMinimalHud ? 'key-cap-btn--listening' : ''}`}
+              onClick={() => setCockpitMinimalHud(!cockpitMinimalHud)}
+            >
+              {cockpitMinimalHud ? 'MINIMAL' : 'FULL'}
+            </button>
+          </div>
+
+          <div className="toggle-row">
+            <span>Show Driving HUD</span>
+            <button
+              type="button"
+              className={`key-cap-btn ${hudVisible ? 'key-cap-btn--listening' : ''}`}
+              onClick={() => setHudVisible(!hudVisible)}
+            >
+              {hudVisible ? 'VISIBLE' : 'HIDDEN'}
+            </button>
+          </div>
+
+          <div className="form-group" style={{ marginTop: 14 }}>
+            <div className="form-label-row">
+              <span>Mobile Touch Steering</span>
+            </div>
+            <div className="preset-grid" style={{ gridTemplateColumns: '1fr 1fr' }}>
+              {(
+                [
+                  { id: 'buttons', label: 'ARROWS' },
+                  { id: 'wheel', label: 'WHEEL' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={`preset-btn ${touchSteeringStyle === opt.id ? 'preset-btn--active' : ''}`}
+                  onClick={() => setTouchSteeringStyle(opt.id)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="form-group">
+            <div className="form-label-row">
+              <span>Touch Steering Sensitivity</span>
+              <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
+                {touchSensitivity.toFixed(1)}x
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0.5}
+              max={1.8}
+              step={0.1}
+              value={touchSensitivity}
+              onChange={(e) => setTouchSensitivity(Number(e.target.value))}
+              className="range-input"
+            />
+          </div>
+
+          <div className="toggle-row" style={{ borderBottom: 'none' }}>
+            <span>Always Show On-Screen Touch Controls</span>
+            <button
+              type="button"
+              className={`key-cap-btn ${forceTouchControls ? 'key-cap-btn--listening' : ''}`}
+              onClick={() => setForceTouchControls(!forceTouchControls)}
+            >
+              {forceTouchControls ? 'ON' : 'AUTO'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

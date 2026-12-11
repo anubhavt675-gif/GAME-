@@ -1,0 +1,12 @@
+Himalayan Truck Simulator 3D — Indian Cargo Truck Vehicle Asset Package
+========================================================================
+Model: Shivalik 1618 6x4 Indian Cargo Truck (Original Fictional Design, No Third-Party Trademarks)
+License: CC0 1.0 Universal (Public Domain Dedication) — Free for commercial & browser distribution (CrazyGames compatible).
+
+Surface Material References:
+- Poly Haven PBR Maps (CC0 1.0 Public Domain): rusty_metal_04, fabric_pattern_07 (when cached locally during build) combined with calibrated procedural Indian truck folk-art livery, radial tread normal maps, and backlit RHD gauge clusters.
+
+Replacing With an External GLB Model:
+1. Export any right-handed (forward -Z, up +Y, 1 unit = 1m) GLB to `public/assets/vehicles/indian-cargo-truck/truck.glb`.
+2. Update `normalization` (scale / rotationY / offset) and `nodeAliases` inside `model-config.json` to map custom node names to `FrontLeftWheel`..`RearRightWheel`, `SteeringWheel`, `Headlights`, `BrakeLights`, `Indicators`, and `CameraAnchors`.
+3. `TruckModelLoader.ts` automatically reads `model-config.json` and aligns wheel pivots and lights on load.
