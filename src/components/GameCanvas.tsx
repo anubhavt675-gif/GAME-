@@ -40,6 +40,7 @@ export const GameCanvas = memo(function GameCanvas({
       cameraSettings: initialState.cameraSettings,
       mirrorSettings: initialState.mirrorSettings,
       touchSensitivity: initialState.touchSensitivity,
+      weatherPreferences: initialState.weatherPreferences,
       onProgress: (progress) => {
         useGameStore.getState().setLoadingProgress(progress.ratio, progress.label);
       },
@@ -81,6 +82,7 @@ export const GameCanvas = memo(function GameCanvas({
     let prevCamSettings = initialState.cameraSettings;
     let prevMirrorSettings = initialState.mirrorSettings;
     let prevTouchSens = initialState.touchSensitivity;
+    let prevWeather = initialState.weatherPreferences;
 
     const unsubStore = useGameStore.subscribe((state) => {
       if (state.qualityPreset !== prevQuality || state.manualQualityOverride !== prevManual) {
@@ -123,6 +125,10 @@ export const GameCanvas = memo(function GameCanvas({
       if (state.touchSensitivity !== prevTouchSens) {
         prevTouchSens = state.touchSensitivity;
         engine.setTouchSensitivity(state.touchSensitivity);
+      }
+      if (state.weatherPreferences !== prevWeather) {
+        prevWeather = state.weatherPreferences;
+        engine.setWeatherPreferences(state.weatherPreferences);
       }
     });
 

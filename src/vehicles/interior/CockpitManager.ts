@@ -7,6 +7,7 @@ import { DashboardController } from './DashboardController';
 import { DEFAULT_MIRROR_SETTINGS, MirrorSystem, type MirrorSettings } from './MirrorSystem';
 import { SteeringWheelAnimator } from './SteeringWheelAnimator';
 import { WindshieldController } from './WindshieldController';
+import { WindshieldRainSystem } from './WindshieldRainSystem';
 import { WiperAnimator, type WiperSpeedMode } from './WiperAnimator';
 
 /**
@@ -19,11 +20,14 @@ export class CockpitManager {
   public readonly dashboard = new DashboardController();
   public readonly mirrors = new MirrorSystem();
   public readonly windshield = new WindshieldController();
+  public readonly windshieldRain = new WindshieldRainSystem();
   public readonly wipers = new WiperAnimator();
 
   private interiorGroup: THREE.Object3D | null = null;
   private interiorVisible = true;
   private cockpitCameraActive = false;
+  private rainIntensity = 0;
+  private lightTintHex = 0xdbe8f5;
 
   public bindRig(
     rig: LoadedTruckRig,
@@ -31,6 +35,11 @@ export class CockpitManager {
     mirrorSettings: MirrorSettings = DEFAULT_MIRROR_SETTINGS,
   ): void {
     this.windshield.bindFromSubtree(rig.root);
+    this.windshieldRain.bindToRig(rig.root, -1.02);
+    this.windshieldRain.applyQuality(
+      profile.preset !== 'LOW',
+      profile.preset === 'ULTRA' ? 1.25 : profile.preset === 'HIGH' ? 1.0 : 0.75,
+    );
     this.wipers.bind(
       rig.root.getObjectByName('WiperLeft') ?? null,
       rig.root.getObjectByName('WiperRight') ?? null,
@@ -99,10 +108,36 @@ export class CockpitManager {
 
   public applyMirrorSettings(settings: MirrorSettings, qualityProfile: QualityProfile): void {
     this.mirrors.applySettings(settings, qualityProfile);
+    this.windshieldRain.applyQuality(
+      qualityProfile.preset !== 'LOW',
+      qualityProfile.preset === 'ULTRA'
+        ? 1.25
+        : qualityProfile.preset === 'HIGH'
+          ? 1.0
+          : qualityProfile.preset === 'MEDIUM'
+            ? 0.75
+            : 0.4,
+    );
+  }
+
+  public setWeatherState(params: {
+    rainIntensity: number;
+    moisture: number;
+    lightTintHex: number;
+    windshieldEnabled: boolean;
+  }): void {
+    this.rainIntensity = params.rainIntensity;
+    this.lightTintHex = params.lightTintHex;
+    this.windshield.setWeatherMoisture(params.moisture);
+    this.windshieldRain.setUserEnabled(params.windshieldEnabled);
   }
 
   public cycleWipers(): WiperSpeedMode {
     return this.wipers.cycleMode();
+  }
+
+  public setWiperMode(mode: WiperSpeedMode): void {
+    this.wipers.setMode(mode);
   }
 
   public getStatus(): {
@@ -128,6 +163,14 @@ export class CockpitManager {
     lights: TruckLightingState,
   ): void {
     this.wipers.update(dt);
+    this.windshieldRain.update({
+      dt,
+      cockpitActive: this.cockpitCameraActive,
+      rainIntensity: this.rainIntensity,
+      wiperNorm01: this.wipers.getSweepNorm01(),
+      wiperMoving: this.wipers.isMoving(),
+      lightTintHex: this.lightTintHex,
+    });
     this.steeringWheel.update(steerAngleRad);
     if (this.interiorVisible && this.interiorGroup) {
       this.dashboard.update(dt, telemetry, lights);
@@ -148,12 +191,14 @@ export class CockpitManager {
     this.steeringWheel.reset();
     this.dashboard.reset();
     this.wipers.reset();
+    this.windshieldRain.reset();
   }
 
   public dispose(): void {
     this.dashboard.dispose();
     this.mirrors.dispose();
     this.windshield.clear();
+    this.windshieldRain.dispose();
     this.interiorGroup = null;
   }
 }

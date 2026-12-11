@@ -46,6 +46,7 @@ export class RouteFoliageManager {
   private maxRenderDistM = 950;
   private lastCamPos = new THREE.Vector3(Number.POSITIVE_INFINITY, 0, 0);
   private totalVisibleInstances = 0;
+  private sharedAssets: Map<LoadedSpeciesId, LoadedPrimitiveAsset[]> | null = null;
 
   constructor() {
     this.group.name = 'HimalayanRouteFoliageSectors';
@@ -59,6 +60,7 @@ export class RouteFoliageManager {
     profile: QualityProfile,
     exclusions: readonly StructureExclusionZone[] = [],
   ): void {
+    this.sharedAssets = assets;
     const totalRouteM = roadSampler.getRouteLength();
     const startAfterTestZoneM = DEFAULT_VISUAL_TEST_ZONE_CONFIG.roadEndM;
     this.currentQuality = DEFAULT_VISUAL_TEST_ZONE_CONFIG.qualityMap[profile.preset];
@@ -253,6 +255,16 @@ export class RouteFoliageManager {
 
   public getActiveInstanceEstimate(): number {
     return this.totalVisibleInstances;
+  }
+
+  public setWeatherConditions(_windTimeS: number, windStrength: number, snow01: number): void {
+    if (!this.sharedAssets) return;
+    // Shared materials are updated by VisualTestZoneManager's loader uniforms; keep frost lightness in sync
+    for (const prims of this.sharedAssets.values()) {
+      for (const prim of prims) {
+        prim.material.roughness = Math.max(0.45, 0.88 - windStrength * 0.04 + snow01 * 0.06);
+      }
+    }
   }
 
   public dispose(): void {

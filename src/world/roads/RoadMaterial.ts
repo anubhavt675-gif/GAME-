@@ -15,6 +15,9 @@ export class RoadMaterial {
   public readonly signFaceMaterial: THREE.MeshStandardMaterial;
   public readonly signPoleMaterial: THREE.MeshStandardMaterial;
 
+  private readonly roadWetnessUniform = { value: 0 };
+  private readonly roadSnowUniform = { value: 0 };
+  private readonly puddleDetailUniform = { value: 0.7 };
   private readonly loadedTextures: THREE.Texture[] = [];
   private readonly asphaltNormalMap: THREE.Texture;
   private readonly shoulderNormalMap: THREE.Texture;
@@ -49,6 +52,55 @@ export class RoadMaterial {
       envMapIntensity: 0.45,
       side: THREE.FrontSide,
     });
+    const roadWetU = this.roadWetnessUniform;
+    const roadSnowU = this.roadSnowUniform;
+    const puddleDetailU = this.puddleDetailUniform;
+    this.asphaltMaterial.customProgramCacheKey = () => 'himalayan-asphalt-weather-v1';
+    this.asphaltMaterial.onBeforeCompile = (shader) => {
+      shader.uniforms.uRoadWetness = roadWetU;
+      shader.uniforms.uRoadSnow = roadSnowU;
+      shader.uniforms.uPuddleDetail = puddleDetailU;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vRoadWorldPos;')
+        .replace(
+          '#include <worldpos_vertex>',
+          '#include <worldpos_vertex>\nvRoadWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;',
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+uniform float uRoadWetness;
+uniform float uRoadSnow;
+uniform float uPuddleDetail;
+varying vec3 vRoadWorldPos;
+float rHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float rNoise(vec2 p) {
+  vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(rHash(i), rHash(i + vec2(1.0, 0.0)), u.x), mix(rHash(i + vec2(0.0, 1.0)), rHash(i + vec2(1.0, 1.0)), u.x), u.y);
+}`,
+        )
+        .replace(
+          '#include <map_fragment>',
+          `#include <map_fragment>
+float puddleMacro = rNoise(vRoadWorldPos.xz * 0.22);
+float puddleMicro = rNoise(vRoadWorldPos.xz * 0.85 + 7.3);
+float puddleMask = smoothstep(0.46, 0.78, puddleMacro * 0.72 + puddleMicro * 0.28) * uPuddleDetail;
+float wetFactor = clamp(uRoadWetness, 0.0, 1.0);
+diffuseColor.rgb *= mix(1.0, 0.62 - 0.14 * puddleMask, wetFactor);
+float edgeTrack = smoothstep(0.08, 0.42, abs(vMapUv.x - 0.5) * 2.0);
+float snowPatch = smoothstep(0.28, 0.74, rNoise(vRoadWorldPos.xz * 0.35) * 0.6 + edgeTrack * 0.7);
+float roadSnowMask = clamp(uRoadSnow * snowPatch * 0.78, 0.0, 0.82);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.90, 0.95), roadSnowMask);`,
+        )
+        .replace(
+          '#include <roughnessmap_fragment>',
+          `#include <roughnessmap_fragment>
+float targetWetRough = mix(0.46, 0.16, smoothstep(0.46, 0.78, (rNoise(vRoadWorldPos.xz * 0.22) * 0.72 + rNoise(vRoadWorldPos.xz * 0.85 + 7.3) * 0.28)) * uPuddleDetail);
+roughnessFactor = mix(roughnessFactor, targetWetRough, clamp(uRoadWetness, 0.0, 1.0));
+roughnessFactor = mix(roughnessFactor, 0.55, clamp(uRoadSnow * 0.65, 0.0, 0.7));`,
+        );
+    };
 
     this.shoulderMaterial = new THREE.MeshStandardMaterial({
       name: 'HimalayanShoulderGravelPBR',
@@ -64,16 +116,34 @@ export class RoadMaterial {
       alphaTest: 0.04,
       side: THREE.FrontSide,
     });
-    // Feather outer shoulder skirt edges into adjacent alpine grass/soil
-    this.shoulderMaterial.customProgramCacheKey = () => 'himalayan-shoulder-feather-v1';
+    // Feather outer shoulder skirt edges into adjacent alpine grass/soil + wet/snow shoulder tint
+    this.shoulderMaterial.customProgramCacheKey = () => 'himalayan-shoulder-feather-v2';
     this.shoulderMaterial.onBeforeCompile = (shader) => {
-      shader.fragmentShader = shader.fragmentShader.replace(
-        '#include <alphatest_fragment>',
-        `float outerEdgeDist = min(vMapUv.x, 1.0 - vMapUv.x);
+      shader.uniforms.uRoadWetness = roadWetU;
+      shader.uniforms.uRoadSnow = roadSnowU;
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          '#include <common>\nuniform float uRoadWetness;\nuniform float uRoadSnow;',
+        )
+        .replace(
+          '#include <map_fragment>',
+          `#include <map_fragment>
+diffuseColor.rgb *= mix(1.0, 0.68, clamp(uRoadWetness, 0.0, 1.0));
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.88, 0.92, 0.96), clamp(uRoadSnow * 0.88, 0.0, 0.88));`,
+        )
+        .replace(
+          '#include <roughnessmap_fragment>',
+          `#include <roughnessmap_fragment>
+roughnessFactor = mix(roughnessFactor, 0.42, clamp(uRoadWetness * 0.75, 0.0, 0.8));`,
+        )
+        .replace(
+          '#include <alphatest_fragment>',
+          `float outerEdgeDist = min(vMapUv.x, 1.0 - vMapUv.x);
 float edgeNoise = fract(sin(dot(floor(vMapUv * 24.0), vec2(12.9898, 78.233))) * 43758.5453) * 0.14;
 diffuseColor.a *= smoothstep(0.02, 0.30, outerEdgeDist + edgeNoise);
 #include <alphatest_fragment>`,
-      );
+        );
     };
 
     this.markingWhiteMaterial = new THREE.MeshStandardMaterial({
@@ -257,6 +327,21 @@ diffuseColor.a *= smoothstep(0.02, 0.30, outerEdgeDist + edgeNoise);
   public setWireframe(enabled: boolean): void {
     this.asphaltMaterial.wireframe = enabled;
     this.shoulderMaterial.wireframe = enabled;
+  }
+
+  public setWeatherConditions(wetness01: number, snow01: number, puddleDetail01: number): void {
+    const wet = Math.max(0, Math.min(1, wetness01));
+    const snow = Math.max(0, Math.min(1, snow01));
+    this.roadWetnessUniform.value = wet;
+    this.roadSnowUniform.value = snow;
+    this.puddleDetailUniform.value = Math.max(0.15, Math.min(1, puddleDetail01));
+
+    // React concrete barriers & steel guardrails cleanly to rain moisture without over-reflecting
+    this.concreteBarrierMaterial.roughness = 0.88 - wet * 0.34;
+    this.guardrailMaterial.roughness = 0.56 - wet * 0.24;
+    const tone = 1 - wet * 0.16 + snow * 0.08;
+    this.markingWhiteMaterial.color.setRGB(0.71 * tone, 0.7 * tone, 0.65 * tone);
+    this.markingAmberMaterial.color.setRGB(0.72 * tone, 0.51 * tone, 0.15 * tone);
   }
 
   public dispose(): void {

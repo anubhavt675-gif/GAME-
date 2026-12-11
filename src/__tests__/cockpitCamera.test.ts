@@ -163,6 +163,8 @@ describe('Phase 07: Realistic Cockpit, Camera System & Driving Experience', () =
     wipers.bind(left, right);
 
     expect(wipers.getMode()).toBe('off');
+    expect(wipers.cycleMode()).toBe('intermittent');
+    wipers.update(0.8);
     expect(wipers.cycleMode()).toBe('slow');
     wipers.update(0.8);
     expect(Math.abs(left.rotation.z)).toBeGreaterThan(0.1);

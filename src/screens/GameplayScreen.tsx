@@ -73,11 +73,32 @@ const INITIAL_TELEMETRY: EngineTelemetry = {
   headingDeg: 0,
   wiperMode: 'off',
   headlightsOn: true,
+  headlightMode: 'low',
   turnSignal: 'off',
   hazardLightsOn: false,
   mirrorsActive: false,
   mirrorFpsHz: 0,
   hornActive: false,
+  weather: {
+    mode: 'CLEAR',
+    modeLabel: 'CLEAR',
+    targetMode: 'CLEAR',
+    autoWeather: true,
+    transitionProgress: 1,
+    rainIntensity: 0,
+    snowIntensity: 0,
+    fogDensity: 1,
+    windSpeedKmh: 7,
+    surfaceWetness: 0,
+    surfaceSnow: 0,
+    lightningFlash: 0,
+    temperatureC: 17.5,
+    formattedTime: '15:15',
+    hour24: 15.25,
+    timePhaseLabel: 'Afternoon',
+    daylightFactor: 1,
+    nightFactor: 0,
+  },
   vehicle: createEmptyVehicleTelemetry(),
 };
 
@@ -295,6 +316,10 @@ export function GameplayScreen() {
           onRefuel={() => engineRef.current?.refuelVehicle()}
           onRepair={() => engineRef.current?.repairVehicle()}
           onTeleportTestSection={handleTeleportTestSection}
+          onSetWeatherImmediate={(mode) => engineRef.current?.setWeatherMode(mode, true)}
+          onSetTimePreset={(preset) => {
+            engineRef.current?.setTimePreset(preset);
+          }}
           onExitInspector={() => engineRef.current?.setInspectorMode(false)}
         />
       )}

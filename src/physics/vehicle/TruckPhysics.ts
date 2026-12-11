@@ -231,6 +231,18 @@ export class TruckPhysics implements IVehiclePhysics {
     this.gripMultiplier = clamp(multiplier, 0.2, 1.2);
   }
 
+  /**
+   * Computes game-balanced traction reduction during rain & snowfall across road/offroad surfaces
+   * without sudden physics impulses.
+   */
+  public setWeatherGripConditions(wetness01: number, snow01: number): void {
+    const wet = clamp(wetness01, 0, 1);
+    const snow = clamp(snow01, 0, 1);
+    const wetPenalty = this.lastSurface === 'asphalt' ? wet * 0.2 : wet * 0.26;
+    const snowPenalty = this.lastSurface === 'asphalt' ? snow * 0.36 : snow * 0.44;
+    this.gripMultiplier = clamp(1.0 - Math.max(wetPenalty, snowPenalty), 0.5, 1.0);
+  }
+
   public setCargoPreset(id: CargoPresetId): void {
     this.cargo.setPreset(id);
     this.cargo.resetCondition();

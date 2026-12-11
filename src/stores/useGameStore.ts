@@ -13,6 +13,8 @@ import type { QualityPreset } from '@/types/graphics';
 import type { KeyBindings, TouchSteeringStyle } from '@/types/input';
 import { detectHardwareCapabilities } from '@utils/webgl';
 import { DEFAULT_MIRROR_SETTINGS, type MirrorSettings } from '@vehicles/interior/MirrorSystem';
+import { DEFAULT_WEATHER_PREFERENCES } from '@world/weather/WeatherConfig';
+import type { WeatherPreferences } from '@world/weather/WeatherTypes';
 
 export type ActiveModal = 'none' | 'settings' | 'controls' | 'credits';
 
@@ -43,6 +45,7 @@ interface GameStoreState {
   touchSteeringStyle: TouchSteeringStyle;
   touchSensitivity: number;
   forceTouchControls: boolean;
+  weatherPreferences: WeatherPreferences;
 
   // Actions
   startSession: () => void;
@@ -68,6 +71,8 @@ interface GameStoreState {
   setTouchSteeringStyle: (style: TouchSteeringStyle) => void;
   setTouchSensitivity: (sensitivity: number) => void;
   setForceTouchControls: (force: boolean) => void;
+  setWeatherPreferences: (patch: Partial<WeatherPreferences>) => void;
+  resetWeatherPreferences: () => void;
 }
 
 const initialCapabilities = detectHardwareCapabilities();
@@ -105,6 +110,7 @@ export const useGameStore = create<GameStoreState>()(
       touchSteeringStyle: 'buttons',
       touchSensitivity: 1.0,
       forceTouchControls: false,
+      weatherPreferences: { ...DEFAULT_WEATHER_PREFERENCES },
 
       startSession: () =>
         set({
@@ -204,6 +210,14 @@ export const useGameStore = create<GameStoreState>()(
       setTouchSensitivity: (touchSensitivity) => set({ touchSensitivity }),
 
       setForceTouchControls: (forceTouchControls) => set({ forceTouchControls }),
+
+      setWeatherPreferences: (patch) =>
+        set((state) => ({
+          weatherPreferences: { ...state.weatherPreferences, ...patch },
+        })),
+
+      resetWeatherPreferences: () =>
+        set({ weatherPreferences: { ...DEFAULT_WEATHER_PREFERENCES } }),
     }),
     {
       name: 'hts3d-preferences-v1',
@@ -223,6 +237,7 @@ export const useGameStore = create<GameStoreState>()(
         touchSteeringStyle: state.touchSteeringStyle,
         touchSensitivity: state.touchSensitivity,
         forceTouchControls: state.forceTouchControls,
+        weatherPreferences: state.weatherPreferences,
       }),
       merge: (persisted, current) => {
         const p = (persisted as Partial<GameStoreState> | undefined) ?? {};
@@ -248,6 +263,10 @@ export const useGameStore = create<GameStoreState>()(
           mirrorSettings: {
             ...DEFAULT_MIRROR_SETTINGS,
             ...(p.mirrorSettings ?? {}),
+          },
+          weatherPreferences: {
+            ...DEFAULT_WEATHER_PREFERENCES,
+            ...(p.weatherPreferences ?? {}),
           },
           cargoPreset: p.cargoPreset ?? current.cargoPreset,
         };

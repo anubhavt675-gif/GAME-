@@ -82,6 +82,9 @@ export class TerrainMaterial {
     uEnableTriplanar: { value: number };
     uEnableNormals: { value: number };
     uDetailScale: { value: number };
+    uWeatherWetness: { value: number };
+    uWeatherSnow: { value: number };
+    uHorizonFogColor: { value: THREE.Color };
   };
 
   private constructor(
@@ -150,6 +153,9 @@ export class TerrainMaterial {
           uEnableTriplanar: { value: 0 },
           uEnableNormals: { value: 0 },
           uDetailScale: { value: 1.0 },
+          uWeatherWetness: { value: 0 },
+          uWeatherSnow: { value: 0 },
+          uHorizonFogColor: { value: new THREE.Color(0xc4daec) },
         },
         textures,
         true,
@@ -212,6 +218,9 @@ export class TerrainMaterial {
         uEnableTriplanar: { value: terrainQuality.enableTriplanar ? 1 : 0 },
         uEnableNormals: { value: terrainQuality.enableNormalMaps ? 1 : 0 },
         uDetailScale: { value: 1.0 },
+        uWeatherWetness: { value: 0 },
+        uWeatherSnow: { value: 0 },
+        uHorizonFogColor: { value: new THREE.Color(0xc4daec) },
       },
       textures,
       false,
@@ -236,6 +245,12 @@ export class TerrainMaterial {
 
   public setWireframe(enabled: boolean): void {
     this.material.wireframe = enabled;
+  }
+
+  public setWeatherUniforms(wetness01: number, snow01: number, hazeColorHex: number): void {
+    this.uniforms.uWeatherWetness.value = wetness01;
+    this.uniforms.uWeatherSnow.value = snow01;
+    this.uniforms.uHorizonFogColor.value.setHex(hazeColorHex);
   }
 
   public dispose(): void {

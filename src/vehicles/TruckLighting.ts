@@ -3,9 +3,11 @@ import type { InputState } from '@/types/input';
 import type { QualityProfile } from '@/types/graphics';
 import type { TruckLightingState, TurnSignalState } from './TruckConfig';
 
+export type HeadlightMode = 'off' | 'low' | 'high';
+
 /**
- * Drives truck headlight, tail/brake, reverse, marker, and turn/hazard emissive states,
- * plus an optional non-shadow-casting forward headlight fill beam on HIGH/ULTRA presets.
+ * Drives truck headlight (Off / Low Beam / High Beam), tail/brake, reverse, marker, and turn/hazard emissive states,
+ * plus a non-shadow-casting forward headlight illumination beam illuminating the road ahead at dusk/night.
  */
 export class TruckLighting {
   private readonly headlightMats: THREE.MeshStandardMaterial[] = [];
@@ -18,6 +20,7 @@ export class TruckLighting {
   private forwardBeam: THREE.SpotLight | null = null;
   private beamTarget: THREE.Object3D | null = null;
 
+  private headlightMode: HeadlightMode = 'low';
   private headlightsOn = true;
   private turnSignal: TurnSignalState = 'off';
   private hazardLightsOn = false;
@@ -25,7 +28,7 @@ export class TruckLighting {
   private indicatorBlinkOn = false;
   private lastBraking = false;
   private lastReversing = false;
-  private qualityAllowsBeam = false;
+  private qualityPresetAllowsStrongBeam = true;
 
   public bindRig(
     rigRoot: THREE.Object3D,
@@ -108,20 +111,59 @@ export class TruckLighting {
   }
 
   public applyQuality(profile: QualityProfile): void {
-    this.qualityAllowsBeam = profile.preset === 'HIGH' || profile.preset === 'ULTRA';
-    if (this.forwardBeam) {
-      this.forwardBeam.intensity = this.headlightsOn && this.qualityAllowsBeam ? 6.5 : 0;
+    this.qualityPresetAllowsStrongBeam = profile.preset !== 'LOW';
+    this.syncBeamParams();
+  }
+
+  private syncBeamParams(): void {
+    if (!this.forwardBeam) return;
+    if (!this.headlightsOn || this.headlightMode === 'off') {
+      this.forwardBeam.intensity = 0;
+      return;
+    }
+    const baseScale = this.qualityPresetAllowsStrongBeam ? 1.0 : 0.45;
+    if (this.headlightMode === 'high') {
+      this.forwardBeam.intensity = 15.5 * baseScale;
+      this.forwardBeam.distance = this.qualityPresetAllowsStrongBeam ? 86 : 48;
+      this.forwardBeam.angle = Math.PI * 0.2;
+    } else {
+      this.forwardBeam.intensity = 9.0 * baseScale;
+      this.forwardBeam.distance = this.qualityPresetAllowsStrongBeam ? 54 : 34;
+      this.forwardBeam.angle = Math.PI * 0.25;
     }
   }
 
   public setHeadlights(on: boolean): boolean {
     this.headlightsOn = on;
+    this.headlightMode = on ? (this.headlightMode === 'off' ? 'low' : this.headlightMode) : 'off';
     this.applyEmissives(this.lastBraking, this.lastReversing);
     return this.headlightsOn;
   }
 
+  public setHeadlightMode(mode: HeadlightMode): HeadlightMode {
+    this.headlightMode = mode;
+    this.headlightsOn = mode !== 'off';
+    this.applyEmissives(this.lastBraking, this.lastReversing);
+    return this.headlightMode;
+  }
+
+  public getHeadlightMode(): HeadlightMode {
+    return this.headlightMode;
+  }
+
+  public cycleHeadlightMode(): HeadlightMode {
+    if (this.headlightMode === 'off') {
+      return this.setHeadlightMode('low');
+    }
+    if (this.headlightMode === 'low') {
+      return this.setHeadlightMode('high');
+    }
+    return this.setHeadlightMode('off');
+  }
+
   public toggleHeadlights(): boolean {
-    return this.setHeadlights(!this.headlightsOn);
+    this.cycleHeadlightMode();
+    return this.headlightsOn;
   }
 
   public setTurnSignal(signal: TurnSignalState): void {
@@ -188,7 +230,11 @@ export class TruckLighting {
   private applyEmissives(braking: boolean, reversing: boolean): void {
     for (const mat of this.headlightMats) {
       mat.emissive.setHex(this.headlightsOn ? 0xffe4a8 : 0x1a1712);
-      mat.emissiveIntensity = this.headlightsOn ? 1.55 : 0.08;
+      mat.emissiveIntensity = !this.headlightsOn
+        ? 0.08
+        : this.headlightMode === 'high'
+          ? 2.45
+          : 1.55;
     }
 
     for (const mat of this.markerMats) {
@@ -196,9 +242,7 @@ export class TruckLighting {
       mat.emissiveIntensity = this.headlightsOn ? 1.1 : 0.12;
     }
 
-    if (this.forwardBeam) {
-      this.forwardBeam.intensity = this.headlightsOn && this.qualityAllowsBeam ? 6.5 : 0;
-    }
+    this.syncBeamParams();
 
     for (const mat of this.brakeMats) {
       if (braking) {

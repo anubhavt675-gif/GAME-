@@ -45,6 +45,11 @@ import type { SurfaceType } from '@world/terrain/TerrainTypes';
 import { HimalayanStructuresManager } from '@world/buildings/HimalayanStructuresManager';
 import { RouteFoliageManager } from '@world/vegetation/RouteFoliageManager';
 import { VisualTestZoneManager } from '@world/vegetation/VisualTestZoneManager';
+import type { TimeOfDayPresetId } from '@world/time/TimeOfDayTypes';
+import { WeatherManager } from '@world/weather/WeatherManager';
+import type { WeatherMode, WeatherPreferences } from '@world/weather/WeatherTypes';
+import type { WiperSpeedMode } from '@vehicles/interior/WiperAnimator';
+import type { HeadlightMode } from '@vehicles/TruckLighting';
 import { EventBus } from './EventBus';
 import { GameLoop } from './GameLoop';
 import { ResourceManager } from './ResourceManager';
@@ -89,6 +94,7 @@ export interface GameEngineInitOptions {
   cameraSettings?: CameraSettings;
   mirrorSettings?: MirrorSettings;
   touchSensitivity?: number;
+  weatherPreferences?: Partial<WeatherPreferences>;
   onProgress?: (progress: LoadingProgress) => void;
   onReady?: () => void;
   onTelemetry?: (telemetry: EngineTelemetry) => void;
@@ -118,6 +124,7 @@ export class GameEngine {
   private readonly structures = new HimalayanStructuresManager();
   private readonly visualTestZone = new VisualTestZoneManager();
   private readonly routeFoliage = new RouteFoliageManager();
+  private readonly weatherManager: WeatherManager;
   private readonly vehicleManager = new VehicleManager();
   private readonly physicsTestTrack = new PhysicsTestTrack();
   private drivingOptions: TruckDrivingOptions;
@@ -210,6 +217,7 @@ export class GameEngine {
     this.audioManager.applySettings(options.audioSettings);
 
     const profile = this.qualityManager.getProfile();
+    this.weatherManager = new WeatherManager(profile, options.weatherPreferences);
     this.telemetrySnapshot = {
       fps: 60,
       frameTimeMs: 16.67,
@@ -259,11 +267,13 @@ export class GameEngine {
       headingDeg: 0,
       wiperMode: 'off',
       headlightsOn: true,
+      headlightMode: 'low',
       turnSignal: 'off',
       hazardLightsOn: false,
       mirrorsActive: false,
       mirrorFpsHz: 0,
       hornActive: false,
+      weather: this.weatherManager.getTelemetrySnapshot(),
       vehicle: createEmptyVehicleTelemetry(),
     };
   }
@@ -282,6 +292,7 @@ export class GameEngine {
       this.cameraManager.attachCanvas(this.options.canvas);
       this.lightingManager = new LightingManager(new THREE.Scene(), profile);
       this.sceneManager = new SceneManager(this.lightingManager.sunDirection, profile);
+      this.weatherManager.attachToScene(this.sceneManager.scene);
 
       try {
         const envMap = await this.resourceManager.loadEnvironmentMap(
@@ -485,6 +496,7 @@ export class GameEngine {
       this.setupAndStartLoop();
 
       this.ready = true;
+      (globalThis as typeof globalThis & { __HTS_ENGINE__?: GameEngine }).__HTS_ENGINE__ = this;
       this.inputManager.setGameplayInputActive(true);
       this.pushTelemetry(60, 16.67);
       this.reportProgress('ready', 10, 10, 'Mountain environment ready');
@@ -630,6 +642,27 @@ export class GameEngine {
           this.visualTestZone.update(dt, this.cameraManager.camera.position);
           this.routeFoliage.update(this.cameraManager.camera.position);
           this.lastVegUpdateMs = performance.now() - tVeg0;
+
+          this.weatherManager.update({
+            dt,
+            cameraPos: this.cameraManager.camera.position,
+            altitudeM: this.terrainManager.sampler.getHeightAt(
+              this.streamFocusScratch.x,
+              this.streamFocusScratch.z,
+            ),
+            renderer: this.renderer,
+            sceneManager: this.sceneManager,
+            lightingManager: this.lightingManager,
+            surfaceTargets: {
+              terrainManager: this.terrainManager,
+              roadManager: this.roadManager,
+              structures: this.structures,
+              visualTestZone: this.visualTestZone,
+              routeFoliage: this.routeFoliage,
+            },
+            activeTruck: this.vehicleManager.getActiveVehicle(),
+            eventBus: this.eventBus,
+          });
 
           this.lodManager.update(
             this.cameraManager.camera,
@@ -930,7 +963,7 @@ export class GameEngine {
     this.eventBus.emit('vehicle:horn');
   }
 
-  public cycleWipers(): 'off' | 'slow' | 'fast' {
+  public cycleWipers(): WiperSpeedMode {
     const mode = this.vehicleManager.cycleWipers();
     this.eventBus.emit('vehicle:wipers', { mode });
     return mode;
@@ -1150,6 +1183,34 @@ export class GameEngine {
     this.inputManager.setTouchSensitivity(sensitivity);
   }
 
+  public setWeatherPreferences(patch: Partial<WeatherPreferences>, immediate = false): void {
+    this.weatherManager.applyPreferences(patch, immediate);
+  }
+
+  public setWeatherMode(mode: WeatherMode, immediate = false): void {
+    if (immediate) {
+      this.weatherManager.setWeatherModeImmediate(mode);
+    } else {
+      this.weatherManager.applyPreferences({ autoWeather: false, manualWeatherMode: mode }, false);
+    }
+  }
+
+  public setTimePreset(presetId: TimeOfDayPresetId): number {
+    return this.weatherManager.setTimePreset(presetId);
+  }
+
+  public setWiperMode(mode: WiperSpeedMode): void {
+    this.vehicleManager.setWiperMode(mode);
+  }
+
+  public setHeadlightMode(mode: HeadlightMode): HeadlightMode {
+    return this.vehicleManager.setHeadlightMode(mode);
+  }
+
+  public getWeatherManager(): WeatherManager {
+    return this.weatherManager;
+  }
+
   private applyCurrentQuality(manual = false): void {
     const profile = this.qualityManager.getProfile();
     this.renderer?.applyQuality(profile, this.performanceManager.getEffectiveRenderScale());
@@ -1160,6 +1221,7 @@ export class GameEngine {
     this.structures.applyQuality(profile);
     this.visualTestZone.applyQuality(profile);
     this.routeFoliage.applyQuality(profile);
+    this.weatherManager.applyQuality(profile);
     this.vehicleManager.applyQuality(profile);
     if (this.sceneManager && this.cameraManager) {
       this.postProcessing?.applyQuality(
@@ -1247,11 +1309,13 @@ export class GameEngine {
     const lightState = this.vehicleManager.getLightingState();
     this.telemetrySnapshot.wiperMode = cockpitStatus.wiperMode;
     this.telemetrySnapshot.headlightsOn = lightState.headlightsOn;
+    this.telemetrySnapshot.headlightMode = this.vehicleManager.getHeadlightMode();
     this.telemetrySnapshot.turnSignal = lightState.turnSignal;
     this.telemetrySnapshot.hazardLightsOn = lightState.hazardLightsOn;
     this.telemetrySnapshot.mirrorsActive = cockpitStatus.mirrorsActive;
     this.telemetrySnapshot.mirrorFpsHz = cockpitStatus.mirrorFpsHz;
     this.telemetrySnapshot.hornActive = performance.now() < this.hornUntilMs;
+    this.telemetrySnapshot.weather = this.weatherManager.getTelemetrySnapshot();
     this.telemetrySnapshot.vehicle =
       this.vehicleManager.getVehicleTelemetry() ?? createEmptyVehicleTelemetry();
 
@@ -1308,6 +1372,7 @@ export class GameEngine {
     this.visualTestZone.dispose();
     this.roadManager.dispose();
     this.terrainManager.dispose();
+    this.weatherManager.dispose();
     this.lodManager.clear();
     this.postProcessing?.dispose();
     this.postProcessing = null;
@@ -1321,5 +1386,9 @@ export class GameEngine {
     this.renderer?.dispose();
     this.renderer = null;
     this.eventBus.clear();
+    const g = globalThis as typeof globalThis & { __HTS_ENGINE__?: GameEngine };
+    if (g.__HTS_ENGINE__ === this) {
+      delete g.__HTS_ENGINE__;
+    }
   }
 }

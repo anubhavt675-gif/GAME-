@@ -17,7 +17,7 @@ import {
   type TruckModelConfig,
   type TurnSignalState,
 } from './TruckConfig';
-import { TruckLighting } from './TruckLighting';
+import { TruckLighting, type HeadlightMode } from './TruckLighting';
 import { TruckMaterialManager } from './TruckMaterialManager';
 import { TruckModel } from './TruckModel';
 import type { LoadedTruckRig } from './TruckModelLoader';
@@ -153,6 +153,18 @@ export class TruckVisualController {
 
   public cycleWipers(): WiperSpeedMode {
     return this.cockpit.cycleWipers();
+  }
+
+  public setWiperMode(mode: WiperSpeedMode): void {
+    this.cockpit.setWiperMode(mode);
+  }
+
+  public getHeadlightMode(): HeadlightMode {
+    return this.lighting.getHeadlightMode();
+  }
+
+  public setHeadlightMode(mode: HeadlightMode): HeadlightMode {
+    return this.lighting.setHeadlightMode(mode);
   }
 
   public getCockpitStatus(): {

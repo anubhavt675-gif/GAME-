@@ -15,6 +15,7 @@ import {
   INDIAN_CARGO_TRUCK_SPEC,
   type TurnSignalState,
 } from './TruckConfig';
+import type { HeadlightMode } from './TruckLighting';
 import { TruckController } from './TruckController';
 import type { VehicleSpec } from './VehicleConfig';
 
@@ -72,6 +73,14 @@ export class VehicleManager {
     return this.activeVehicle?.toggleHeadlights() ?? false;
   }
 
+  public getHeadlightMode(): HeadlightMode {
+    return this.activeVehicle?.getHeadlightMode() ?? 'low';
+  }
+
+  public setHeadlightMode(mode: HeadlightMode): HeadlightMode {
+    return this.activeVehicle?.setHeadlightMode(mode) ?? 'low';
+  }
+
   public toggleTurnSignal(side: 'left' | 'right'): TurnSignalState {
     return this.activeVehicle?.toggleTurnSignal(side) ?? 'off';
   }
@@ -82,6 +91,10 @@ export class VehicleManager {
 
   public cycleWipers(): WiperSpeedMode {
     return this.activeVehicle?.cycleWipers() ?? 'off';
+  }
+
+  public setWiperMode(mode: WiperSpeedMode): void {
+    this.activeVehicle?.setWiperMode(mode);
   }
 
   public getCockpitStatus(): {

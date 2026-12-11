@@ -9,7 +9,10 @@ const DATA_MAP_KEYS = ['normalMap', 'roughnessMap', 'metalnessMap', 'aoMap'] as 
  */
 export class TruckMaterialManager {
   private readonly managedMaterials = new Set<THREE.MeshStandardMaterial>();
+  private readonly baseRoughness = new Map<THREE.MeshStandardMaterial, number>();
   private readonly managedMeshes = new Set<THREE.Mesh>();
+  private lastWetness = 0;
+  private lastSnow = 0;
 
   public registerSubtree(root: THREE.Object3D, profile: QualityProfile): void {
     root.traverse((node) => {
@@ -21,6 +24,7 @@ export class TruckMaterialManager {
         if (!(mat instanceof THREE.MeshStandardMaterial)) continue;
         this.calibrateMaterial(mat, profile);
         this.managedMaterials.add(mat);
+        this.baseRoughness.set(mat, mat.roughness);
       }
     });
 
@@ -123,8 +127,30 @@ export class TruckMaterialManager {
     apply(mat.emissiveMap);
   }
 
+  public setWeatherConditions(wetness01: number, snow01: number): void {
+    const wet = Math.max(0, Math.min(1, wetness01));
+    const snow = Math.max(0, Math.min(1, snow01));
+    if (Math.abs(wet - this.lastWetness) < 0.01 && Math.abs(snow - this.lastSnow) < 0.01) {
+      return;
+    }
+    this.lastWetness = wet;
+    this.lastSnow = snow;
+
+    for (const mat of this.managedMaterials) {
+      const name = mat.name;
+      if (name.includes('Glass') || name.includes('Mirror') || name.includes('Headlight')) continue;
+      const baseR = this.baseRoughness.get(mat) ?? mat.roughness;
+      if (name.includes('CabPaint') || name.includes('CargoBody') || name.includes('Tarpaulin')) {
+        mat.roughness = Math.max(0.14, baseR * (1 - wet * 0.56) + snow * 0.08);
+      } else if (name.includes('Tire')) {
+        mat.roughness = Math.max(0.45, baseR * (1 - wet * 0.35));
+      }
+    }
+  }
+
   public clear(): void {
     this.managedMaterials.clear();
+    this.baseRoughness.clear();
     this.managedMeshes.clear();
   }
 }

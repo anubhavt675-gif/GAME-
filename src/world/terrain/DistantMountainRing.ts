@@ -27,6 +27,9 @@ const DISTANT_FRAG_SHADER = /* glsl */ `
   uniform vec3 uSunDirection;
   uniform vec3 uHorizonColor;
   uniform vec3 uHazeBlueColor;
+  uniform vec3 uLightTint;
+  uniform float uWeatherSnow;
+  uniform float uDaylightFactor;
 
   varying vec3 vWorldPos;
   varying vec3 vWorldNormal;
@@ -63,16 +66,17 @@ const DISTANT_FRAG_SHADER = /* glsl */ `
     float rockBlend = smoothstep(0.10, 0.30, slope) + smoothstep(230.0, 510.0, vWorldPos.y + cragDetail * 45.0) * 0.68;
     vec3 baseCol = mix(forestSlate, rockGrey, clamp(rockBlend, 0.0, 1.0));
 
-    // Alpine snow couloirs on high Himalayan ridges above ~460m
-    float snowBlend = smoothstep(455.0, 720.0, vWorldPos.y + (cragDetail - 0.5) * 85.0) * (1.0 - smoothstep(0.30, 0.54, slope));
-    baseCol = mix(baseCol, snowWhite, clamp(snowBlend, 0.0, 1.0));
+    // Alpine snow couloirs on high Himalayan ridges above ~460m (+ dynamic snowfall lower boundary)
+    float snowThresh = mix(455.0, 140.0, clamp(uWeatherSnow, 0.0, 1.0));
+    float snowBlend = smoothstep(snowThresh, snowThresh + 240.0, vWorldPos.y + (cragDetail - 0.5) * 85.0) * (1.0 - smoothstep(0.30, 0.54, slope));
+    baseCol = mix(baseCol, snowWhite * mix(vec3(0.45, 0.52, 0.65), vec3(1.0), uDaylightFactor), clamp(snowBlend, 0.0, 1.0));
 
-    vec3 skyBounce = mix(vec3(0.42, 0.53, 0.68), vec3(0.58, 0.69, 0.82), clamp(microNorm.y * 0.5 + 0.5, 0.0, 1.0));
-    vec3 lit = baseCol * (skyBounce * (0.72 + backScatter) + vec3(1.04, 0.94, 0.80) * ndotl * 0.94);
+    vec3 skyBounce = mix(vec3(0.42, 0.53, 0.68), vec3(0.58, 0.69, 0.82), clamp(microNorm.y * 0.5 + 0.5, 0.0, 1.0)) * (0.24 + 0.76 * uDaylightFactor);
+    vec3 lit = baseCol * (skyBounce * (0.72 + backScatter) + uLightTint * ndotl * 0.94);
 
     vec3 viewDir = normalize(vWorldPos - cameraPosition);
     float mieDot = max(dot(viewDir, sunDir), 0.0);
-    float mieGlow = pow(mieDot, 6.0) * 0.24;
+    float mieGlow = pow(mieDot, 6.0) * 0.24 * uDaylightFactor;
 
     float dist = length(cameraPosition - vWorldPos);
     float valleyMist = (1.0 - smoothstep(65.0, 310.0, vWorldPos.y)) * 0.48;
@@ -202,6 +206,9 @@ export class DistantMountainRing {
         uSunDirection: { value: sunDirection.clone() },
         uHorizonColor: { value: new THREE.Color(0xc4daec) },
         uHazeBlueColor: { value: new THREE.Color(0x90b2d1) },
+        uLightTint: { value: new THREE.Color(0xfff0d4) },
+        uWeatherSnow: { value: 0 },
+        uDaylightFactor: { value: 1 },
       },
     });
 
@@ -212,6 +219,27 @@ export class DistantMountainRing {
 
   public setWireframe(enabled: boolean): void {
     this.material.wireframe = enabled;
+  }
+
+  public setWeatherAtmosphere(params: {
+    sunDirection: THREE.Vector3;
+    horizonHex: number;
+    sunColorHex: number;
+    daylightFactor: number;
+    snow01: number;
+  }): void {
+    (this.material.uniforms.uSunDirection!.value as THREE.Vector3)
+      .copy(params.sunDirection)
+      .normalize();
+    (this.material.uniforms.uHorizonColor!.value as THREE.Color).setHex(params.horizonHex);
+    (this.material.uniforms.uHazeBlueColor!.value as THREE.Color)
+      .setHex(params.horizonHex)
+      .lerp(new THREE.Color(0x6b88a6), 0.35);
+    (this.material.uniforms.uLightTint!.value as THREE.Color)
+      .setHex(params.sunColorHex)
+      .multiplyScalar(0.18 + 0.88 * params.daylightFactor);
+    this.material.uniforms.uDaylightFactor!.value = params.daylightFactor;
+    this.material.uniforms.uWeatherSnow!.value = params.snow01;
   }
 
   public dispose(): void {

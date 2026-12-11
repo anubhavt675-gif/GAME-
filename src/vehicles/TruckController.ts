@@ -19,6 +19,7 @@ import {
   type TruckModelConfig,
   type TurnSignalState,
 } from './TruckConfig';
+import type { HeadlightMode } from './TruckLighting';
 import { TruckVisualController } from './TruckVisualController';
 import type { VehicleSpec } from './VehicleConfig';
 
@@ -106,6 +107,14 @@ export class TruckController {
     return this.visuals.toggleHeadlights();
   }
 
+  public getHeadlightMode(): HeadlightMode {
+    return this.visuals.getHeadlightMode();
+  }
+
+  public setHeadlightMode(mode: HeadlightMode): HeadlightMode {
+    return this.visuals.setHeadlightMode(mode);
+  }
+
   public toggleTurnSignal(side: 'left' | 'right'): TurnSignalState {
     return this.visuals.toggleTurnSignal(side);
   }
@@ -116,6 +125,10 @@ export class TruckController {
 
   public cycleWipers(): WiperSpeedMode {
     return this.visuals.cycleWipers();
+  }
+
+  public setWiperMode(mode: WiperSpeedMode): void {
+    this.visuals.setWiperMode(mode);
   }
 
   public getCockpitStatus(): {

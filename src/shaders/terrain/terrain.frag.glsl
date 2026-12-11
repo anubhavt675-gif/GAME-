@@ -10,6 +10,9 @@ uniform sampler2D uRockNormal;
 uniform float uEnableTriplanar;
 uniform float uEnableNormals;
 uniform float uDetailScale;
+uniform float uWeatherWetness;
+uniform float uWeatherSnow;
+uniform vec3 uHorizonFogColor;
 
 varying vec3 vTerrainWorldPos;
 varying vec3 vTerrainWorldNormal;
@@ -134,11 +137,13 @@ vec3 terrainAlbedo = mix(vegAndSoil, rockDetailed, clamp(rockFactor, 0.0, 1.0));
 
 float snowElevWeight = smoothstep(425.0, 540.0, effElev);
 float snowSlopeMask = 1.0 - smoothstep(0.24, 0.44, tSlope);
-float snowWeight = clamp(snowElevWeight * snowSlopeMask, 0.0, 1.0);
+float weatherSnowCover = uWeatherSnow * (1.0 - smoothstep(0.32, 0.56, tSlope)) * (0.68 + 0.42 * tMacroB);
+float snowWeight = clamp(max(snowElevWeight * snowSlopeMask, weatherSnowCover), 0.0, 0.94);
 terrainAlbedo = mix(terrainAlbedo, snowCol, snowWeight);
+float wetDark = 1.0 - uWeatherWetness * (0.24 - 0.10 * rockFactor) * (1.0 - snowWeight);
 
 float creviceAO = mix(0.84, 1.12, tMacroA * 0.52 + tMacroB * 0.33 + tMicro * 0.15);
-diffuseColor.rgb = terrainAlbedo * creviceAO;
+diffuseColor.rgb = terrainAlbedo * creviceAO * wetDark;
 
 // @TERRAIN_FRAG_ROUGHNESS
 vec4 packedRough = texture2D(uRoughnessPack, farUv * 1.1);
@@ -153,7 +158,8 @@ float rSnow = 0.46 + 0.14 * tMicro;
 float rVeg = mix(rGrass, rSoil, soilFactor);
 rVeg = mix(rVeg, rGravel, gravelFactor);
 float rCombined = mix(rVeg, rRock, clamp(rockFactor, 0.0, 1.0));
-roughnessFactor = clamp(mix(rCombined, rSnow, snowWeight), 0.34, 0.96);
+float wetRough = mix(rCombined, 0.28 + 0.18 * tMicro, clamp(uWeatherWetness, 0.0, 1.0));
+roughnessFactor = clamp(mix(wetRough, rSnow, snowWeight), 0.24, 0.96);
 
 // @TERRAIN_FRAG_NORMAL
 if (uEnableNormals > 0.5) {
@@ -173,5 +179,5 @@ if (uEnableNormals > 0.5) {
 
 // @TERRAIN_FRAG_HAZE
 float aerialDist = smoothstep(520.0, 3100.0, camDist) * 0.46;
-vec3 alpineHazeCol = vec3(0.68, 0.79, 0.90);
+vec3 alpineHazeCol = uHorizonFogColor;
 gl_FragColor.rgb = mix(gl_FragColor.rgb, alpineHazeCol, aerialDist);

@@ -255,6 +255,11 @@ export class VisualTestZoneManager {
     }
   }
 
+  public setWeatherConditions(_windTimeS: number, windStrength: number, snow01: number): void {
+    this.loader.windStrengthUniform.value = windStrength;
+    this.loader.snowTintUniform.value = snow01;
+  }
+
   private rebuildTreeLOD(cameraPos: THREE.Vector3): void {
     if (!this.placement) return;
     this.lastLodCamPos.copy(cameraPos);

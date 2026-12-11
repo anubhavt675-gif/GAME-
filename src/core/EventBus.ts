@@ -1,3 +1,5 @@
+import type { WiperSpeedMode } from '@vehicles/interior/WiperAnimator';
+import type { WeatherAudioEvents } from '@world/weather/WeatherTypes';
 import type { CameraMode, EngineError, LoadingProgress } from '@/types/engine';
 import type { QualityPreset, QualityProfile } from '@/types/graphics';
 import type { CollisionEventPayload } from '@/types/physics';
@@ -39,7 +41,9 @@ export interface EngineEventMap {
   'renderer:contextrestored': undefined;
   'vehicle:reset': undefined;
   'vehicle:horn': undefined;
-  'vehicle:wipers': { mode: 'off' | 'slow' | 'fast' };
+  'vehicle:wipers': { mode: WiperSpeedMode };
+  'weather:audio': WeatherAudioEvents;
+  'weather:thunder': { intensity: number };
   'loading:progress': LoadingProgress;
 }
 

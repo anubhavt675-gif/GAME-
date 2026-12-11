@@ -11,6 +11,8 @@ export class LightingManager {
   private shadowExtent = 95;
   private currentMapSize = 1024;
   private targetScene: THREE.Scene;
+  private baseEnvIntensity = 0.55;
+  private weatherEnvScale = 1.0;
 
   constructor(scene: THREE.Scene, initialProfile: QualityProfile) {
     this.targetScene = scene;
@@ -53,7 +55,49 @@ export class LightingManager {
       HIGH: 0.62,
       ULTRA: 0.68,
     } as const;
-    this.targetScene.environmentIntensity = intensityByPreset[profile.preset];
+    this.baseEnvIntensity = intensityByPreset[profile.preset];
+    this.targetScene.environmentIntensity = this.baseEnvIntensity * this.weatherEnvScale;
+  }
+
+  /**
+   * Updates directional sun/moon, hemisphere bounce, ambient fill, and HDRI environment scale
+   * dynamically without regenerating PMREM maps.
+   */
+  public applyAtmosphereLighting(params: {
+    sunDirection: THREE.Vector3;
+    moonDirection: THREE.Vector3;
+    sunColorHex: number;
+    sunIntensity: number;
+    moonIntensity: number;
+    hemiSkyHex: number;
+    hemiGroundHex: number;
+    hemiIntensity: number;
+    ambientHex: number;
+    ambientIntensity: number;
+    envScale: number;
+    lightningFlash: number;
+  }): void {
+    const isNightDom = params.sunIntensity < 0.08 && params.moonIntensity > 0.05;
+    if (isNightDom) {
+      this.sunDirection.copy(params.moonDirection).normalize();
+      this.sunLight.color.setHex(0x9bb8e6);
+      this.sunLight.intensity = params.moonIntensity + params.lightningFlash * 1.4;
+    } else {
+      this.sunDirection.copy(params.sunDirection).normalize();
+      this.sunLight.color.setHex(params.sunColorHex);
+      this.sunLight.intensity = params.sunIntensity + params.lightningFlash * 1.1;
+    }
+
+    this.hemiLight.color.setHex(params.hemiSkyHex);
+    this.hemiLight.groundColor.setHex(params.hemiGroundHex);
+    this.hemiLight.intensity = params.hemiIntensity + params.lightningFlash * 0.55;
+
+    this.ambientLight.color.setHex(params.ambientHex);
+    this.ambientLight.intensity = params.ambientIntensity + params.lightningFlash * 0.45;
+
+    this.weatherEnvScale = params.envScale;
+    this.targetScene.environmentIntensity =
+      this.baseEnvIntensity * this.weatherEnvScale + params.lightningFlash * 0.25;
   }
 
   public applyQuality(profile: QualityProfile): void {

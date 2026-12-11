@@ -1,3 +1,5 @@
+import type { WiperSpeedMode } from '@vehicles/interior/WiperAnimator';
+import type { HeadlightMode } from '@vehicles/TruckLighting';
 import type { TurnSignalState } from '@vehicles/TruckConfig';
 
 interface VehicleIndicatorsProps {
@@ -7,9 +9,10 @@ interface VehicleIndicatorsProps {
   hillHoldActive: boolean;
   shifting: boolean;
   headlightsOn: boolean;
+  headlightMode?: HeadlightMode;
   turnSignal: TurnSignalState;
   hazardLightsOn: boolean;
-  wiperMode: 'off' | 'slow' | 'fast';
+  wiperMode: WiperSpeedMode;
   hornActive: boolean;
   physicsTestMode: boolean;
 }
@@ -21,6 +24,7 @@ export function VehicleIndicators({
   hillHoldActive,
   shifting,
   headlightsOn,
+  headlightMode = 'low',
   turnSignal,
   hazardLightsOn,
   wiperMode,
@@ -47,7 +51,7 @@ export function VehicleIndicators({
       )}
 
       <span className={`hud-pill ${headlightsOn ? 'hud-pill--ok' : ''}`}>
-        {headlightsOn ? 'LIGHTS ON' : 'LIGHTS OFF'}
+        {headlightsOn ? `LIGHTS ${headlightMode.toUpperCase()}` : 'LIGHTS OFF'}
       </span>
 
       {leftTurnOn && <span className="hud-pill hud-pill--blink">◀ IND</span>}

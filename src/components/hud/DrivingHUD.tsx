@@ -142,6 +142,14 @@ export function DrivingHUD({
             </span>
           </div>
 
+          <div className="hud-metric">
+            <span className="hud-label">ENV / TIME</span>
+            <span className="hud-value" data-testid="hud-weather">
+              {telemetry.weather.formattedTime} · {telemetry.weather.modeLabel} ·{' '}
+              {telemetry.weather.temperatureC.toFixed(0)}°C
+            </span>
+          </div>
+
           {showDevStats && (
             <>
               <div className="hud-metric">
@@ -191,17 +199,18 @@ export function DrivingHUD({
             type="button"
             className={`hud-btn ${telemetry.headlightsOn ? 'hud-btn--active' : ''}`}
             onClick={onToggleHeadlights}
-            title="Toggle Headlights (L)"
+            title="Cycle Headlights Off / Low / High (L)"
           >
-            Lights [L]
+            Lights [{telemetry.headlightMode.toUpperCase()}]
           </button>
           <button
             type="button"
             className={`hud-btn ${telemetry.wiperMode !== 'off' ? 'hud-btn--active' : ''}`}
             onClick={onToggleWipers}
-            title="Cycle Wipers (V)"
+            title="Cycle Wipers Off / Int / Slow / Fast (V)"
           >
-            Wipers [{telemetry.wiperMode.toUpperCase()}]
+            Wipers [
+            {telemetry.wiperMode === 'intermittent' ? 'INT' : telemetry.wiperMode.toUpperCase()}]
           </button>
           <button type="button" className="hud-btn" onClick={onTriggerHorn} title="Air Horn (G)">
             Horn [G]
@@ -283,6 +292,7 @@ export function DrivingHUD({
               hillHoldActive={veh.hillHoldActive}
               shifting={veh.shifting}
               headlightsOn={telemetry.headlightsOn}
+              headlightMode={telemetry.headlightMode}
               turnSignal={telemetry.turnSignal}
               hazardLightsOn={telemetry.hazardLightsOn}
               wiperMode={telemetry.wiperMode}
@@ -319,6 +329,7 @@ export function DrivingHUD({
               hillHoldActive={veh.hillHoldActive}
               shifting={veh.shifting}
               headlightsOn={telemetry.headlightsOn}
+              headlightMode={telemetry.headlightMode}
               turnSignal={telemetry.turnSignal}
               hazardLightsOn={telemetry.hazardLightsOn}
               wiperMode={telemetry.wiperMode}

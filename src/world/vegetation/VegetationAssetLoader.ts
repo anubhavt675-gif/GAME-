@@ -25,6 +25,8 @@ const SPECIES_GLB_URLS: Record<LoadedSpeciesId, string> = {
 
 export class VegetationAssetLoader {
   public readonly windTimeUniform = { value: 0 };
+  public readonly windStrengthUniform = { value: 0.25 };
+  public readonly snowTintUniform = { value: 0 };
   private readonly loadedAssets = new Map<LoadedSpeciesId, LoadedPrimitiveAsset[]>();
 
   public async loadAll(
@@ -135,10 +137,14 @@ export class VegetationAssetLoader {
     isGrass: boolean,
   ): void {
     const timeUniform = this.windTimeUniform;
+    const strengthUniform = this.windStrengthUniform;
+    const snowUniform = this.snowTintUniform;
     mat.customProgramCacheKey = () =>
-      `hts-foliage-v2-${amplitude.toFixed(3)}-${isGrass ? 'g' : 't'}`;
+      `hts-foliage-v3-${amplitude.toFixed(3)}-${isGrass ? 'g' : 't'}`;
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uWindTime = timeUniform;
+      shader.uniforms.uWindStrength = strengthUniform;
+      shader.uniforms.uSnowTint = snowUniform;
       shader.uniforms.uWindAmp = { value: amplitude };
       shader.uniforms.uHeightScale = { value: isGrass ? 2.0 : 0.25 };
 
@@ -148,6 +154,7 @@ export class VegetationAssetLoader {
             '#include <common>',
             `#include <common>
 uniform float uWindTime;
+uniform float uWindStrength;
 uniform float uWindAmp;
 uniform float uHeightScale;`,
           )
@@ -160,19 +167,27 @@ float windHeightW = clamp(position.y * uHeightScale, 0.0, 1.0);
 #else
   float windPhase = position.x + position.z;
 #endif
-transformed.x += sin(uWindTime * 1.55 + windPhase + position.y * 0.35) * uWindAmp * windHeightW;
-transformed.z += cos(uWindTime * 1.18 + windPhase * 1.3) * (uWindAmp * 0.65) * windHeightW;`,
+float dynAmp = uWindAmp * (0.65 + uWindStrength * 2.15);
+float gustSpeed = 1.45 + uWindStrength * 1.1;
+transformed.x += sin(uWindTime * gustSpeed + windPhase + position.y * 0.35) * dynAmp * windHeightW;
+transformed.z += cos(uWindTime * (gustSpeed * 0.78) + windPhase * 1.3) * (dynAmp * 0.65) * windHeightW;`,
           );
       }
 
-      // Prevent DoubleSide backface normal flip from darkening foliage undersides + add gentle sun scatter
+      // Prevent DoubleSide backface normal flip + gentle sun scatter + winter frost dust
       shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uSnowTint;')
         .replace(
           '#include <normal_fragment_begin>',
           `#include <normal_fragment_begin>
 if (!gl_FrontFacing) {
   normal = -normal;
 }`,
+        )
+        .replace(
+          '#include <map_fragment>',
+          `#include <map_fragment>
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.84, 0.88, 0.94), clamp(uSnowTint * 0.42, 0.0, 0.42));`,
         )
         .replace(
           '#include <emissivemap_fragment>',

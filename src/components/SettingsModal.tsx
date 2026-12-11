@@ -3,6 +3,10 @@ import { CARGO_PRESETS, type CargoPresetId } from '@physics/vehicle/VehiclePhysi
 import { useGameStore } from '@stores/useGameStore';
 import type { QualityPreset } from '@/types/graphics';
 import type { MirrorQualitySetting } from '@vehicles/interior/MirrorSystem';
+import { TIME_OF_DAY_PRESETS, TIME_SPEED_MULTIPLIERS } from '@world/time/TimeOfDayConfig';
+import { formatHour24 } from '@world/time/DayNightCycle';
+import { WEATHER_MODE_ORDER, WEATHER_MODE_PROFILES } from '@world/weather/WeatherConfig';
+import type { WeatherMode } from '@world/weather/WeatherTypes';
 
 interface SettingsModalProps {
   onClose: () => void;
@@ -24,6 +28,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
   const touchSteeringStyle = useGameStore((s) => s.touchSteeringStyle);
   const touchSensitivity = useGameStore((s) => s.touchSensitivity);
   const forceTouchControls = useGameStore((s) => s.forceTouchControls);
+  const weatherPreferences = useGameStore((s) => s.weatherPreferences);
 
   const setQualityPreset = useGameStore((s) => s.setQualityPreset);
   const setAutoQuality = useGameStore((s) => s.setAutoQuality);
@@ -38,6 +43,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
   const setTouchSteeringStyle = useGameStore((s) => s.setTouchSteeringStyle);
   const setTouchSensitivity = useGameStore((s) => s.setTouchSensitivity);
   const setForceTouchControls = useGameStore((s) => s.setForceTouchControls);
+  const setWeatherPreferences = useGameStore((s) => s.setWeatherPreferences);
 
   const handleSelectPreset = (preset: QualityPreset): void => {
     setQualityPreset(preset, true);
@@ -487,6 +493,187 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
             >
               {forceTouchControls ? 'ON' : 'AUTO'}
             </button>
+          </div>
+
+          <div
+            style={{
+              marginTop: 18,
+              paddingTop: 14,
+              borderTop: '1px solid var(--border-subtle)',
+            }}
+          >
+            <div className="menu-eyebrow" style={{ marginBottom: 10 }}>
+              Weather &amp; Day-Night Environment
+            </div>
+
+            <div className="toggle-row">
+              <span>Automatic Weather Progression</span>
+              <button
+                type="button"
+                className={`key-cap-btn ${weatherPreferences.autoWeather ? 'key-cap-btn--listening' : ''}`}
+                onClick={() =>
+                  setWeatherPreferences({ autoWeather: !weatherPreferences.autoWeather })
+                }
+              >
+                {weatherPreferences.autoWeather ? 'AUTO' : 'MANUAL'}
+              </button>
+            </div>
+
+            <div className="form-group" style={{ marginTop: 10 }}>
+              <div className="form-label-row">
+                <span>Weather Condition Preset</span>
+                <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
+                  {WEATHER_MODE_PROFILES[weatherPreferences.manualWeatherMode].label}
+                </span>
+              </div>
+              <select
+                aria-label="Weather Condition"
+                className="hud-select"
+                style={{ width: '100%', padding: '7px 10px' }}
+                value={weatherPreferences.manualWeatherMode}
+                onChange={(e) =>
+                  setWeatherPreferences({
+                    autoWeather: false,
+                    manualWeatherMode: e.target.value as WeatherMode,
+                  })
+                }
+              >
+                {WEATHER_MODE_ORDER.map((mode) => (
+                  <option key={mode} value={mode}>
+                    {WEATHER_MODE_PROFILES[mode].label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="form-group">
+              <div className="form-label-row">
+                <span>Time of Day</span>
+                <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
+                  {formatHour24(weatherPreferences.timeOfDayHours)}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={23.95}
+                step={0.25}
+                value={weatherPreferences.timeOfDayHours}
+                onChange={(e) => setWeatherPreferences({ timeOfDayHours: Number(e.target.value) })}
+                className="range-input"
+              />
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  gap: 6,
+                  marginTop: 8,
+                }}
+              >
+                {TIME_OF_DAY_PRESETS.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className={`preset-btn ${Math.abs(weatherPreferences.timeOfDayHours - p.hour24) < 0.35 ? 'preset-btn--active' : ''}`}
+                    style={{ fontSize: 10, padding: '4px 7px' }}
+                    onClick={() => setWeatherPreferences({ timeOfDayHours: p.hour24 })}
+                  >
+                    {p.formattedTime}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="toggle-row">
+              <span>Continuous Day-Night Cycle</span>
+              <button
+                type="button"
+                className={`key-cap-btn ${weatherPreferences.cycleTimeOfDay ? 'key-cap-btn--listening' : ''}`}
+                onClick={() =>
+                  setWeatherPreferences({ cycleTimeOfDay: !weatherPreferences.cycleTimeOfDay })
+                }
+              >
+                {weatherPreferences.cycleTimeOfDay ? 'ON' : 'PAUSED'}
+              </button>
+            </div>
+
+            <div className="form-group" style={{ marginTop: 10 }}>
+              <div className="form-label-row">
+                <span>Day-Night Time Speed</span>
+                <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
+                  {weatherPreferences.timeSpeedMultiplier}x
+                </span>
+              </div>
+              <div className="preset-grid" style={{ gridTemplateColumns: 'repeat(6, 1fr)' }}>
+                {TIME_SPEED_MULTIPLIERS.map((spd) => (
+                  <button
+                    key={spd}
+                    type="button"
+                    className={`preset-btn ${weatherPreferences.timeSpeedMultiplier === spd ? 'preset-btn--active' : ''}`}
+                    onClick={() => setWeatherPreferences({ timeSpeedMultiplier: spd })}
+                  >
+                    {spd}x
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {(
+              [
+                { key: 'rainScale', label: 'Rain Intensity Scale' },
+                { key: 'snowScale', label: 'Snowfall Intensity Scale' },
+                { key: 'fogScale', label: 'Mountain Fog Intensity' },
+                { key: 'windScale', label: 'Wind Force Intensity' },
+              ] as const
+            ).map((row) => (
+              <div className="form-group" key={row.key}>
+                <div className="form-label-row">
+                  <span>{row.label}</span>
+                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
+                    {Math.round(weatherPreferences[row.key] * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0.2}
+                  max={1.4}
+                  step={0.1}
+                  value={weatherPreferences[row.key]}
+                  onChange={(e) => setWeatherPreferences({ [row.key]: Number(e.target.value) })}
+                  className="range-input"
+                />
+              </div>
+            ))}
+
+            <div className="toggle-row">
+              <span>Thunderstorm Lightning Flashes</span>
+              <button
+                type="button"
+                className={`key-cap-btn ${weatherPreferences.lightningEnabled ? 'key-cap-btn--listening' : ''}`}
+                onClick={() =>
+                  setWeatherPreferences({
+                    lightningEnabled: !weatherPreferences.lightningEnabled,
+                  })
+                }
+              >
+                {weatherPreferences.lightningEnabled ? 'ON' : 'REDUCED'}
+              </button>
+            </div>
+
+            <div className="toggle-row" style={{ borderBottom: 'none' }}>
+              <span>Cockpit Windshield Rain Effects</span>
+              <button
+                type="button"
+                className={`key-cap-btn ${weatherPreferences.windshieldEffectsEnabled ? 'key-cap-btn--listening' : ''}`}
+                onClick={() =>
+                  setWeatherPreferences({
+                    windshieldEffectsEnabled: !weatherPreferences.windshieldEffectsEnabled,
+                  })
+                }
+              >
+                {weatherPreferences.windshieldEffectsEnabled ? 'ON' : 'OFF'}
+              </button>
+            </div>
           </div>
         </div>
       </div>

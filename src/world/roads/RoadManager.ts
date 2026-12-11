@@ -143,6 +143,10 @@ export class RoadManager {
     this.bundle?.materials.setWireframe(enabled);
   }
 
+  public setWeatherConditions(wetness01: number, snow01: number, puddleDetail01: number): void {
+    this.bundle?.materials.setWeatherConditions(wetness01, snow01, puddleDetail01);
+  }
+
   public getSpawnTransform(distanceM = 24, clearanceY = 1.05): RoadSpawnTransform {
     const pos = this.sampler.getRoadPositionAt(distanceM);
     const yawRad = this.sampler.getRoadYawAt(distanceM);

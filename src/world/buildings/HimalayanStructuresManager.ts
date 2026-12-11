@@ -60,14 +60,25 @@ export class HimalayanStructuresManager implements IStructureManager {
   private readonly colliderBoxes: StructureColliderBox[] = [];
   private readonly spawnedMap = new Map<string, THREE.Object3D>();
   private readonly utilityPolePool: THREE.Matrix4[] = [];
+  private readonly lanternMaterials = new Set<THREE.MeshStandardMaterial>();
+  private readonly nightLights: THREE.PointLight[] = [];
   private utilityPoleMesh: THREE.InstancedMesh | null = null;
 
   private resourceManager: ResourceManager | null = null;
   private lastCamPos = new THREE.Vector3(Number.POSITIVE_INFINITY, 0, 0);
   private visDistScale = 1.0;
+  private nightUpdateAccum = 0;
 
   constructor() {
     this.group.name = 'HimalayanRoadsideStructures';
+    for (let i = 0; i < 2; i++) {
+      const pt = new THREE.PointLight(0xffb457, 0, 28, 1.8);
+      pt.castShadow = false;
+      pt.name = `VillageNightLight-${i + 1}`;
+      pt.visible = false;
+      this.nightLights.push(pt);
+      this.group.add(pt);
+    }
   }
 
   public async init(
@@ -130,6 +141,12 @@ export class HimalayanStructuresManager implements IStructureManager {
           if (c instanceof THREE.Mesh) {
             c.castShadow = profile.shadowsEnabled && profile.preset !== 'LOW';
             c.receiveShadow = true;
+            const mats = Array.isArray(c.material) ? c.material : [c.material];
+            for (const m of mats) {
+              if (m instanceof THREE.MeshStandardMaterial && m.name.includes('Lantern')) {
+                this.lanternMaterials.add(m);
+              }
+            }
           }
         });
         this.group.add(clone);
@@ -330,6 +347,62 @@ export class HimalayanStructuresManager implements IStructureManager {
     return this.colliderBoxes;
   }
 
+  public setNightIllumination(
+    nightFactor01: number,
+    cameraPos: THREE.Vector3,
+    maxDynamicLights: number,
+  ): void {
+    const night = Math.max(0, Math.min(1, nightFactor01));
+    const emissiveGain = 0.25 + night * 2.6;
+    for (const mat of this.lanternMaterials) {
+      mat.emissive.setHex(0xffa640);
+      mat.emissiveIntensity = emissiveGain;
+    }
+
+    if (night < 0.12 || maxDynamicLights <= 0) {
+      for (const l of this.nightLights) {
+        l.visible = false;
+        l.intensity = 0;
+      }
+      return;
+    }
+
+    // Throttle closest-building light tracking to ~4Hz
+    this.nightUpdateAccum++;
+    if (this.nightUpdateAccum % 15 !== 1 && this.nightLights[0]?.visible) {
+      for (const l of this.nightLights) {
+        if (l.visible) l.intensity = night * 9.5;
+      }
+      return;
+    }
+
+    const sorted: Array<{ distSq: number; center: THREE.Vector3 }> = [];
+    for (const s of this.structures) {
+      if (!s.root.visible || s.id.includes('retaining') || s.id.includes('sign')) continue;
+      const dx = s.center.x - cameraPos.x;
+      const dz = s.center.z - cameraPos.z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq <= 95 * 95) {
+        sorted.push({ distSq: dSq, center: s.center });
+      }
+    }
+    sorted.sort((a, b) => a.distSq - b.distSq);
+
+    const activeCap = Math.min(maxDynamicLights, this.nightLights.length);
+    for (let i = 0; i < this.nightLights.length; i++) {
+      const light = this.nightLights[i]!;
+      const target = i < activeCap ? sorted[i] : undefined;
+      if (target) {
+        light.position.set(target.center.x, target.center.y + 3.4, target.center.z);
+        light.intensity = night * 9.5;
+        light.visible = true;
+      } else {
+        light.visible = false;
+        light.intensity = 0;
+      }
+    }
+  }
+
   public dispose(): void {
     this.group.removeFromParent();
     this.group.clear();
@@ -337,6 +410,9 @@ export class HimalayanStructuresManager implements IStructureManager {
     this.exclusionZones.length = 0;
     this.colliderBoxes.length = 0;
     this.spawnedMap.clear();
+    this.lanternMaterials.clear();
+    for (const l of this.nightLights) l.dispose();
+    this.nightLights.length = 0;
     this.utilityPolePool.length = 0;
     this.utilityPoleMesh = null;
   }

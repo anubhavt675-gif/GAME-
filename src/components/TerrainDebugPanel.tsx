@@ -3,6 +3,9 @@ import type { PhysicsTestSectionId } from '@physics/vehicle/PhysicsTestTrack';
 import type { CargoPresetId } from '@physics/vehicle/VehiclePhysicsConfig';
 import type { EngineTelemetry } from '@/types/engine';
 import type { RoadDebugFlags } from '@world/roads/RoadTypes';
+import { WEATHER_MODE_ORDER } from '@world/weather/WeatherConfig';
+import type { WeatherMode } from '@world/weather/WeatherTypes';
+import type { TimeOfDayPresetId } from '@world/time/TimeOfDayTypes';
 
 interface TerrainDebugPanelProps {
   telemetry: EngineTelemetry;
@@ -20,6 +23,8 @@ interface TerrainDebugPanelProps {
   onRefuel: () => void;
   onRepair: () => void;
   onTeleportTestSection: (section: PhysicsTestSectionId) => void;
+  onSetWeatherImmediate?: (mode: WeatherMode) => void;
+  onSetTimePreset?: (preset: TimeOfDayPresetId) => void;
   onExitInspector: () => void;
 }
 
@@ -39,6 +44,8 @@ export function TerrainDebugPanel({
   onRefuel,
   onRepair,
   onTeleportTestSection,
+  onSetWeatherImmediate,
+  onSetTimePreset,
   onExitInspector,
 }: TerrainDebugPanelProps) {
   const veh = telemetry.vehicle;
@@ -333,6 +340,59 @@ export function TerrainDebugPanel({
       <div style={{ marginTop: 8, fontSize: 10, color: 'var(--text-muted)', lineHeight: 1.35 }}>
         Drag mouse to look · WASD fly · E/Space up · Q/Ctrl down · Shift boost
       </div>
+
+      {onSetWeatherImmediate && onSetTimePreset && (
+        <div
+          style={{
+            borderTop: '1px solid var(--border-subtle)',
+            paddingTop: 8,
+            marginTop: 8,
+          }}
+        >
+          <div style={{ color: '#f6a12b', fontWeight: 700, marginBottom: 4 }}>
+            WEATHER &amp; TIME DEV DIAGNOSTICS ({telemetry.weather.formattedTime} ·{' '}
+            {telemetry.weather.modeLabel})
+          </div>
+          <div style={{ fontSize: 10, color: 'var(--text-secondary)', marginBottom: 5 }}>
+            RAIN {(telemetry.weather.rainIntensity * 100).toFixed(0)}% · SNOW{' '}
+            {(telemetry.weather.snowIntensity * 100).toFixed(0)}% · WET{' '}
+            {(telemetry.weather.surfaceWetness * 100).toFixed(0)}% · WIND{' '}
+            {telemetry.weather.windSpeedKmh} km/h
+          </div>
+          <select
+            aria-label="Dev Weather Preset"
+            className="hud-select"
+            style={{ width: '100%', marginBottom: 5 }}
+            value={telemetry.weather.mode}
+            onChange={(e) => onSetWeatherImmediate(e.target.value as WeatherMode)}
+          >
+            {WEATHER_MODE_ORDER.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4 }}>
+            {(
+              [
+                { id: 'sunrise', label: '07:00' },
+                { id: 'midday', label: '12:00' },
+                { id: 'sunset', label: '18:00' },
+                { id: 'night', label: '21:00' },
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                className="hud-btn"
+                onClick={() => onSetTimePreset(t.id)}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </aside>
   );
 }
