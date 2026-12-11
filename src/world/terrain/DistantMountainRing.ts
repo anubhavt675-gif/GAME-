@@ -67,8 +67,8 @@ const DISTANT_FRAG_SHADER = /* glsl */ `
     vec3 baseCol = mix(forestSlate, rockGrey, clamp(rockBlend, 0.0, 1.0));
 
     // Alpine snow couloirs on high Himalayan ridges above ~460m (+ dynamic snowfall lower boundary)
-    float snowThresh = mix(455.0, 140.0, clamp(uWeatherSnow, 0.0, 1.0));
-    float snowBlend = smoothstep(snowThresh, snowThresh + 240.0, vWorldPos.y + (cragDetail - 0.5) * 85.0) * (1.0 - smoothstep(0.30, 0.54, slope));
+    float snowThresh = mix(455.0, 48.0, clamp(uWeatherSnow, 0.0, 1.0));
+    float snowBlend = smoothstep(snowThresh, snowThresh + 190.0, vWorldPos.y + (cragDetail - 0.5) * 65.0) * (1.0 - smoothstep(0.32, 0.58, slope));
     baseCol = mix(baseCol, snowWhite * mix(vec3(0.45, 0.52, 0.65), vec3(1.0), uDaylightFactor), clamp(snowBlend, 0.0, 1.0));
 
     vec3 skyBounce = mix(vec3(0.42, 0.53, 0.68), vec3(0.58, 0.69, 0.82), clamp(microNorm.y * 0.5 + 0.5, 0.0, 1.0)) * (0.24 + 0.76 * uDaylightFactor);

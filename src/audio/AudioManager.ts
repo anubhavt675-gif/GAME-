@@ -1,139 +1,262 @@
-import { Howl, Howler } from 'howler';
-import type { AudioSettings } from '@/types/engine';
+import type { AudioSettings, HornStyle } from '@/types/engine';
+import type { CollisionEventPayload } from '@/types/physics';
+import type { WeatherAudioEvents } from '@world/weather/WeatherTypes';
+import { AudioAssetLoader } from './AudioAssetLoader';
+import { AudioMixer } from './AudioMixer';
+import { AudioPool } from './AudioPool';
+import { normalizeAudioSettings } from './AudioSettings';
+import type {
+  AudioDiagnostics,
+  AudioFrameContext,
+  CrazyGamesAudioBridge,
+  ITrafficAudioEmitter,
+  TrafficAudioVehicleKind,
+} from './AudioTypes';
+import { BrakeAudio } from './BrakeAudio';
+import { CollisionAudio } from './CollisionAudio';
+import { EngineAudio } from './EngineAudio';
+import { EnvironmentAudio } from './EnvironmentAudio';
+import { HornAudio } from './HornAudio';
+import { InteriorAudio } from './InteriorAudio';
+import { MusicManager } from './MusicManager';
+import { SpatialAudio } from './SpatialAudio';
+import { SuspensionAudio } from './SuspensionAudio';
+import { TransmissionAudio } from './TransmissionAudio';
+import { TyreAudio } from './TyreAudio';
+import { UIAudio, type UiSoundType } from './UIAudio';
+import { WeatherAudio } from './WeatherAudio';
 
-export type AudioChannel = 'engine' | 'ambient' | 'ui';
+/**
+ * Unified Phase 10 Audio Orchestrator coordinating Howler + shared Web Audio master bus,
+ * lazy asset loading, engine RPM crossfading, vehicle mechanics, cockpit filtering,
+ * mountain ambience, weather audio, UI feedback, menu music, and future AI traffic emitters.
+ */
+export class AudioManager implements CrazyGamesAudioBridge {
+  public readonly mixer = new AudioMixer();
+  public readonly loader = new AudioAssetLoader();
+  public readonly pool = new AudioPool();
+  public readonly engine: EngineAudio;
+  public readonly transmission: TransmissionAudio;
+  public readonly brakes: BrakeAudio;
+  public readonly horn: HornAudio;
+  public readonly tyres: TyreAudio;
+  public readonly suspension: SuspensionAudio;
+  public readonly collision: CollisionAudio;
+  public readonly interior: InteriorAudio;
+  public readonly environment: EnvironmentAudio;
+  public readonly weather: WeatherAudio;
+  public readonly spatial: SpatialAudio;
+  public readonly music: MusicManager;
+  public readonly ui: UIAudio;
 
-interface RegisteredSound {
-  channel: AudioChannel;
-  howl: Howl;
-  baseVolume: number;
-}
+  private gameplayLoaded = false;
+  private lastCpuMs = 0;
+  private lastCameraMode = 'chase';
+  private lastSpeedKmh = 0;
 
-export class AudioManager {
-  private readonly sounds = new Map<string, RegisteredSound>();
-  private settings: AudioSettings = {
-    master: 0.8,
-    engine: 0.8,
-    ambient: 0.65,
-    ui: 0.75,
-    muted: false,
-  };
-  private unlocked = false;
+  constructor() {
+    this.loader.registerManifest();
+    this.engine = new EngineAudio(this.loader, this.mixer);
+    this.transmission = new TransmissionAudio(this.loader, this.mixer, this.pool);
+    this.brakes = new BrakeAudio(this.loader, this.mixer, this.pool);
+    this.horn = new HornAudio(this.loader, this.mixer);
+    this.tyres = new TyreAudio(this.loader, this.mixer);
+    this.suspension = new SuspensionAudio(this.loader, this.mixer, this.pool);
+    this.collision = new CollisionAudio(this.loader, this.mixer, this.pool);
+    this.interior = new InteriorAudio(this.loader, this.mixer, this.pool);
+    this.environment = new EnvironmentAudio(this.loader, this.mixer);
+    this.weather = new WeatherAudio(this.loader, this.mixer, this.pool);
+    this.spatial = new SpatialAudio(this.mixer);
+    this.music = new MusicManager(this.loader, this.mixer);
+    this.ui = new UIAudio(this.loader, this.mixer, this.pool);
+  }
 
   public unlock(): void {
-    if (this.unlocked) return;
-    this.unlocked = true;
-    try {
-      const ctx = Howler.ctx;
-      if (ctx && ctx.state === 'suspended') {
-        void ctx.resume();
-      }
-    } catch {
-      // Browser audio autoplay policy may defer unlock until user gesture
-    }
+    this.mixer.unlock();
+    this.music.syncSettings();
+  }
+
+  public preloadMenuAssets(): void {
+    this.loader.preloadGroup('menu');
+  }
+
+  public preloadGameplayAssets(): void {
+    if (this.gameplayLoaded) return;
+    this.gameplayLoaded = true;
+    this.loader.preloadGroup('vehicle');
+    this.loader.preloadGroup('environment');
+    this.loader.preloadGroup('weather');
   }
 
   public applySettings(next: AudioSettings): void {
-    this.settings = { ...next };
-    Howler.mute(next.muted);
-    Howler.volume(next.master);
-
-    for (const entry of this.sounds.values()) {
-      entry.howl.volume(this.computeChannelVolume(entry.channel, entry.baseVolume));
-    }
+    const normalized = normalizeAudioSettings(next);
+    this.mixer.applySettings(normalized);
+    this.horn.setStyle(normalized.hornStyle);
+    this.music.syncSettings();
   }
 
-  public registerSound(
-    id: string,
-    src: string[],
-    channel: AudioChannel,
-    options?: { loop?: boolean; volume?: number },
-  ): void {
-    if (this.sounds.has(id)) return;
-    const baseVolume = options?.volume ?? 1.0;
-    const howl = new Howl({
-      src,
-      loop: options?.loop ?? false,
-      volume: this.computeChannelVolume(channel, baseVolume),
-      preload: false,
+  public setHornStyle(style: HornStyle): void {
+    this.horn.setStyle(style);
+  }
+
+  public startMenuMusic(): void {
+    this.preloadMenuAssets();
+    this.music.startMenuMusic();
+  }
+
+  public fadeOutMenuMusic(): void {
+    this.music.fadeOutForGameplay(850);
+  }
+
+  public playUi(type: UiSoundType): void {
+    this.ui.play(type);
+  }
+
+  public playHorn(): void {
+    this.preloadGameplayAssets();
+    this.horn.triggerShortBurst(340);
+  }
+
+  public handleCollision(event: CollisionEventPayload): void {
+    this.collision.handleCollision(event, this.lastSpeedKmh, this.lastCameraMode === 'cockpit');
+  }
+
+  public handleWeatherAudio(events: WeatherAudioEvents): void {
+    this.weather.handleWeatherEvents(events, this.lastCameraMode === 'cockpit');
+  }
+
+  public triggerThunder(intensity = 0.85): void {
+    this.weather.triggerThunder(intensity, this.lastCameraMode === 'cockpit');
+  }
+
+  public resetVehicleAudio(engineRunning: boolean, handbrake: boolean, gearLabel: string): void {
+    this.pool.resetCooldowns();
+    this.engine.reset(engineRunning);
+    this.transmission.reset(gearLabel);
+    this.brakes.reset(handbrake);
+    this.suspension.reset();
+    this.interior.reset(engineRunning);
+    this.horn.stop();
+  }
+
+  public update(ctx: AudioFrameContext): void {
+    const t0 = performance.now();
+    this.lastCameraMode = ctx.cameraMode;
+    this.lastSpeedKmh = ctx.vehicleSpeedKmh;
+
+    const isCockpit = ctx.cameraMode === 'cockpit';
+    this.mixer.updateCockpitAcousticFilter(ctx.dt, isCockpit);
+    this.spatial.updateListener(ctx.cameraPosition, ctx.cameraForward, ctx.cameraUp);
+
+    this.engine.update(ctx.dt, ctx.vehicle, isCockpit, ctx.paused);
+    this.transmission.update(ctx.dt, ctx.vehicle, isCockpit, ctx.paused);
+    this.brakes.update(ctx.dt, ctx.vehicle, isCockpit, ctx.paused);
+    this.horn.update(ctx.hornHeld, isCockpit, ctx.paused);
+    this.tyres.update(ctx.dt, ctx.vehicle, ctx.weather, isCockpit, ctx.paused);
+    this.suspension.update(ctx.vehicle, isCockpit, ctx.paused);
+    this.interior.update(
+      ctx.dt,
+      ctx.vehicle,
+      ctx.turnSignal,
+      ctx.hazardLightsOn,
+      ctx.wiperMode,
+      isCockpit,
+      ctx.paused,
+    );
+    this.environment.update({
+      dt: ctx.dt,
+      paused: ctx.paused,
+      isCockpitCamera: isCockpit,
+      altitudeM: ctx.altitudeM,
+      vehicleSpeedKmh: ctx.vehicleSpeedKmh,
+      forestDensity01: ctx.forestDensity01,
+      nearVillage01: ctx.nearVillage01,
+      weather: ctx.weather,
     });
-    this.sounds.set(id, { channel, howl, baseVolume });
+    this.weather.update(ctx.dt, ctx.weather, isCockpit, ctx.paused);
+
+    this.lastCpuMs = performance.now() - t0;
   }
 
-  public play(id: string): number | null {
-    const entry = this.sounds.get(id);
-    if (!entry) return null;
-    this.unlock();
-    return entry.howl.play();
-  }
-
-  public stop(id: string): void {
-    this.sounds.get(id)?.howl.stop();
+  public acquireTrafficEmitter(
+    id: string,
+    kind: TrafficAudioVehicleKind,
+  ): ITrafficAudioEmitter | null {
+    return this.spatial.acquireTrafficEmitter(id, kind);
   }
 
   public pauseAll(): void {
-    for (const entry of this.sounds.values()) {
-      if (entry.howl.playing()) {
-        entry.howl.pause();
-      }
-    }
+    this.pauseGameplayAudio();
   }
 
-  /**
-   * Plays a synthesized dual-tone truck air-horn burst using Howler's AudioContext
-   * when available so horn triggers produce crisp audible feedback with zero missing asset 404s.
-   */
-  public playHorn(): void {
-    if (this.settings.muted || this.settings.master <= 0.01) return;
-    this.unlock();
-    try {
-      const ctx = Howler.ctx;
-      if (!ctx) return;
-      if (ctx.state === 'suspended') {
-        void ctx.resume();
-      }
-      const now = ctx.currentTime;
-      const gain = ctx.createGain();
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(1250, now);
+  // CrazyGames SDK compatible lifecycle methods
+  public muteAll(): void {
+    this.mixer.muteAll();
+  }
 
-      const level = Math.max(0.02, Math.min(0.28, this.settings.master * this.settings.ui * 0.24));
-      gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.linearRampToValueAtTime(level, now + 0.02);
-      gain.gain.setValueAtTime(level * 0.9, now + 0.22);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.36);
+  public unmuteAll(): void {
+    this.mixer.unmuteAll();
+  }
 
-      const osc1 = ctx.createOscillator();
-      osc1.type = 'sawtooth';
-      osc1.frequency.setValueAtTime(349.2, now);
+  public pauseGameplayAudio(): void {
+    this.mixer.pauseGameplayAudio();
+    this.engine.syncPaused();
+    this.transmission.syncPaused();
+    this.tyres.syncPaused();
+    this.environment.syncPaused();
+    this.weather.syncPaused();
+    this.horn.stop();
+  }
 
-      const osc2 = ctx.createOscillator();
-      osc2.type = 'sawtooth';
-      osc2.frequency.setValueAtTime(440.0, now);
+  public resumeGameplayAudio(): void {
+    this.mixer.resumeGameplayAudio();
+  }
 
-      osc1.connect(filter);
-      osc2.connect(filter);
-      filter.connect(gain);
-      gain.connect(ctx.destination);
+  public setMasterVolume(value: number): void {
+    this.mixer.setMasterVolume(value);
+  }
 
-      osc1.start(now);
-      osc2.start(now);
-      osc1.stop(now + 0.37);
-      osc2.stop(now + 0.37);
-    } catch {
-      // Safe no-op if AudioContext is unavailable in headless/test environment
-    }
+  public getDiagnostics(): AudioDiagnostics {
+    const stats = this.loader.getStats();
+    const filter = this.mixer.getInteriorFilterInfo();
+    const settings = this.mixer.getSettings();
+    return {
+      unlocked: this.mixer.isUnlocked(),
+      loadedAssets: stats.loaded,
+      failedAssets: stats.failed,
+      activeVoices: this.pool.getActiveOneShotCount() + this.spatial.getActiveTrafficVoiceCount(),
+      cpuMs: Number(this.lastCpuMs.toFixed(3)),
+      interiorFilterActive: filter.active,
+      lowpassHz: filter.lowpassHz,
+      externalMuted: this.mixer.isExternallyMuted(),
+      hornStyle: settings.hornStyle,
+      settings,
+    };
   }
 
   public dispose(): void {
-    for (const entry of this.sounds.values()) {
-      entry.howl.unload();
-    }
-    this.sounds.clear();
+    this.engine.dispose();
+    this.transmission.dispose();
+    this.tyres.dispose();
+    this.horn.dispose();
+    this.environment.dispose();
+    this.weather.dispose();
+    this.spatial.dispose();
+    this.music.dispose();
+    this.mixer.dispose();
+    this.loader.dispose();
   }
+}
 
-  private computeChannelVolume(channel: AudioChannel, baseVolume: number): number {
-    return baseVolume * this.settings[channel];
+let sharedAudioManager: AudioManager | null = null;
+
+/**
+ * Shared singleton accessor so Main Menu music, Settings sliders, Pause UI SFX,
+ * and GameEngine reuse a single Howler/WebAudio pipeline without competing AudioContexts.
+ */
+export function getSharedAudioManager(): AudioManager {
+  if (!sharedAudioManager) {
+    sharedAudioManager = new AudioManager();
   }
+  return sharedAudioManager;
 }

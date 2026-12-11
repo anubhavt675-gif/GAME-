@@ -1,5 +1,8 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { DEFAULT_AUDIO_SETTINGS } from '@audio/AudioConfig';
+import { getSharedAudioManager } from '@audio/AudioManager';
+import { normalizeAudioSettings } from '@audio/AudioSettings';
 import { DEFAULT_KEY_BINDINGS } from '@controls/KeyboardController';
 import type { MissionState } from '@gameplay/missions';
 import {
@@ -92,13 +95,7 @@ export const useGameStore = create<GameStoreState>()(
       qualityPreset: initialCapabilities.recommendedPreset,
       manualQualityOverride: false,
       autoQuality: true,
-      audio: {
-        master: 0.8,
-        engine: 0.8,
-        ambient: 0.65,
-        ui: 0.75,
-        muted: false,
-      },
+      audio: { ...DEFAULT_AUDIO_SETTINGS },
       keyBindings: DEFAULT_KEY_BINDINGS,
       showPhysicsDebug: false,
       drivingOptions: DEFAULT_DRIVING_OPTIONS,
@@ -174,9 +171,21 @@ export const useGameStore = create<GameStoreState>()(
         })),
 
       setAudioSettings: (patch) =>
-        set((state) => ({
-          audio: { ...state.audio, ...patch },
-        })),
+        set((state) => {
+          const next = normalizeAudioSettings({
+            ...state.audio,
+            ...patch,
+            ambient:
+              patch.ambient ??
+              (patch.environment !== undefined || patch.weather !== undefined
+                ? ((patch.environment ?? state.audio.environment) +
+                    (patch.weather ?? state.audio.weather)) *
+                  0.5
+                : state.audio.ambient),
+          });
+          getSharedAudioManager().applySettings(next);
+          return { audio: next };
+        }),
 
       setKeyBindings: (keyBindings) => set({ keyBindings }),
 
@@ -244,10 +253,7 @@ export const useGameStore = create<GameStoreState>()(
         return {
           ...current,
           ...p,
-          audio: {
-            ...current.audio,
-            ...(p.audio ?? {}),
-          },
+          audio: normalizeAudioSettings(p.audio),
           keyBindings: {
             ...DEFAULT_KEY_BINDINGS,
             ...(p.keyBindings ?? {}),

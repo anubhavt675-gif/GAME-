@@ -1,4 +1,5 @@
-import { Suspense, lazy } from 'react';
+import { Suspense, lazy, useEffect } from 'react';
+import { getSharedAudioManager } from '@audio/AudioManager';
 import {
   ChevronRightIcon,
   DoubleChevronRightIcon,
@@ -31,9 +32,35 @@ export function MainMenuScreen() {
   const activeModal = useGameStore((s) => s.activeModal);
   const setActiveModal = useGameStore((s) => s.setActiveModal);
   const qualityPreset = useGameStore((s) => s.qualityPreset);
+  const audioSettings = useGameStore((s) => s.audio);
 
   const { isFullscreen, isSupported, toggleFullscreen } = useFullscreen();
   const { hardware } = useDeviceCapabilities();
+
+  useEffect(() => {
+    const audioMgr = getSharedAudioManager();
+    audioMgr.applySettings(audioSettings);
+    audioMgr.startMenuMusic();
+
+    const unlockOnGesture = () => {
+      audioMgr.unlock();
+      audioMgr.startMenuMusic();
+    };
+    window.addEventListener('pointerdown', unlockOnGesture, { once: true });
+    window.addEventListener('keydown', unlockOnGesture, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlockOnGesture);
+      window.removeEventListener('keydown', unlockOnGesture);
+    };
+  }, [audioSettings]);
+
+  const handleStartGame = () => {
+    const audioMgr = getSharedAudioManager();
+    audioMgr.unlock();
+    audioMgr.playUi('confirm');
+    audioMgr.fadeOutMenuMusic();
+    startSession();
+  };
 
   const canStartSimulation = hardware.webgl2Supported && hardware.wasmSupported;
 
@@ -77,7 +104,7 @@ export function MainMenuScreen() {
           <button
             type="button"
             className="hm-btn hm-btn--primary"
-            onClick={startSession}
+            onClick={handleStartGame}
             disabled={!canStartSimulation}
             data-testid="menu-start-btn"
           >
@@ -105,7 +132,10 @@ export function MainMenuScreen() {
           <button
             type="button"
             className="hm-btn hm-btn--secondary"
-            onClick={() => setActiveModal('settings')}
+            onClick={() => {
+              getSharedAudioManager().playUi('click');
+              setActiveModal('settings');
+            }}
             data-testid="menu-settings-btn"
           >
             <span className="hm-btn-left">
@@ -118,7 +148,10 @@ export function MainMenuScreen() {
           <button
             type="button"
             className="hm-btn hm-btn--secondary"
-            onClick={() => setActiveModal('controls')}
+            onClick={() => {
+              getSharedAudioManager().playUi('click');
+              setActiveModal('controls');
+            }}
             data-testid="menu-controls-btn"
           >
             <span className="hm-btn-left">
@@ -131,7 +164,10 @@ export function MainMenuScreen() {
           <button
             type="button"
             className="hm-btn hm-btn--secondary"
-            onClick={() => setActiveModal('credits')}
+            onClick={() => {
+              getSharedAudioManager().playUi('click');
+              setActiveModal('credits');
+            }}
             data-testid="menu-credits-btn"
           >
             <span className="hm-btn-left">

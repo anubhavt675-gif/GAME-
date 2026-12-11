@@ -70,12 +70,13 @@ const WINDSHIELD_RAIN_FRAG = /* glsl */ `
     float waterMask = clamp((dropsLarge * 0.85 + dropsFine * 0.55 + trails) * (0.25 + 0.95 * max(uRainIntensity, uWetness * 0.7)), 0.0, 1.0);
     waterMask *= (1.0 - clearZone);
 
-    // Light edge refraction & subtle mist border outside wiped arc
-    float mist = (1.0 - wipeSweepMask * uWipedCleanFactor * 0.85) * uWetness * 0.11;
-    float alpha = clamp(waterMask * 0.52 + mist, 0.0, 0.72);
+    // Light edge refraction & glistening droplet beads inside windshield
+    float specularGlint = smoothstep(0.55, 0.95, dropsLarge) * 0.42;
+    float mist = (1.0 - wipeSweepMask * uWipedCleanFactor * 0.85) * uWetness * 0.14;
+    float alpha = clamp(waterMask * 0.78 + mist, 0.0, 0.82);
     if (alpha <= 0.01) discard;
 
-    vec3 dropColor = mix(vec3(0.72, 0.82, 0.92), uLightTint, 0.45);
+    vec3 dropColor = mix(vec3(0.68, 0.80, 0.92), uLightTint, 0.38) + vec3(specularGlint);
     gl_FragColor = vec4(dropColor, alpha);
   }
 `;
@@ -123,9 +124,9 @@ export class WindshieldRainSystem {
   }
 
   public bindToRig(rigRoot: THREE.Object3D, visualOffsetY: number): void {
-    // Matches cabin twin-pane windshield position & tilt angle from truck model spec
+    // Matches cabin twin-pane windshield position & tilt angle facing +Z toward cockpit driver eye
     this.mesh.position.set(0, 2.34 + visualOffsetY, -2.755);
-    this.mesh.rotation.set(-0.1, Math.PI, 0);
+    this.mesh.rotation.set(-0.1, 0, 0);
     rigRoot.add(this.mesh);
   }
 

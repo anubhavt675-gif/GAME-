@@ -1,3 +1,4 @@
+import { getSharedAudioManager } from '@audio/AudioManager';
 import { QUALITY_PRESET_ORDER, QUALITY_PROFILES } from '@optimization/QualityManager';
 import { CARGO_PRESETS, type CargoPresetId } from '@physics/vehicle/VehiclePhysicsConfig';
 import { useGameStore } from '@stores/useGameStore';
@@ -193,69 +194,115 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
           </button>
         </div>
 
-        <div className="form-group">
-          <div className="form-label-row">
-            <span>Master Volume</span>
-            <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
-              {Math.round(audio.master * 100)}%
+        <div
+          style={{
+            marginTop: 18,
+            paddingTop: 14,
+            borderTop: '1px solid var(--border-subtle)',
+          }}
+        >
+          <div className="form-label-row" style={{ marginBottom: 10 }}>
+            <span style={{ color: 'var(--accent-ochre)', fontWeight: 600 }}>
+              AUDIO MIXER &amp; ACOUSTICS
             </span>
           </div>
-          <input
-            type="range"
-            min={0}
-            max={1}
-            step={0.05}
-            value={audio.master}
-            onChange={(e) => setAudioSettings({ master: Number(e.target.value) })}
-            className="range-input"
-          />
-        </div>
 
-        <div className="form-group">
-          <div className="form-label-row">
-            <span>Engine Channel</span>
-            <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
-              {Math.round(audio.engine * 100)}%
-            </span>
+          {(
+            [
+              { key: 'master', label: 'Master Volume' },
+              { key: 'engine', label: 'Diesel Engine' },
+              { key: 'effects', label: 'Vehicle Effects (Brakes, Horn, Tyres)' },
+              { key: 'environment', label: 'Mountain Environment & Wind' },
+              { key: 'weather', label: 'Weather, Rain & Thunder' },
+              { key: 'traffic', label: 'AI Traffic Audio' },
+              { key: 'music', label: 'Menu Music' },
+              { key: 'ui', label: 'Interface Sound Effects' },
+            ] as const
+          ).map((slider) => (
+            <div className="form-group" key={slider.key}>
+              <div className="form-label-row">
+                <span>{slider.label}</span>
+                <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
+                  {Math.round(audio[slider.key] * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={audio[slider.key]}
+                aria-label={slider.label}
+                onChange={(e) => setAudioSettings({ [slider.key]: Number(e.target.value) })}
+                className="range-input"
+              />
+            </div>
+          ))}
+
+          <div className="form-group">
+            <div className="form-label-row">
+              <span>Truck Horn Style</span>
+            </div>
+            <div className="preset-grid" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
+              {(
+                [
+                  { id: 'air', label: 'INDIAN AIR HORN' },
+                  { id: 'city', label: 'ELECTRIC HORN' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={`preset-btn ${audio.hornStyle === opt.id ? 'preset-btn--active' : ''}`}
+                  onClick={() => {
+                    getSharedAudioManager().playUi('toggle');
+                    setAudioSettings({ hornStyle: opt.id });
+                  }}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </div>
-          <input
-            type="range"
-            min={0}
-            max={1}
-            step={0.05}
-            value={audio.engine}
-            onChange={(e) => setAudioSettings({ engine: Number(e.target.value) })}
-            className="range-input"
-          />
-        </div>
 
-        <div className="form-group">
-          <div className="form-label-row">
-            <span>Ambient Channel</span>
-            <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
-              {Math.round(audio.ambient * 100)}%
-            </span>
+          <div className="toggle-row">
+            <span>Cockpit Interior Acoustic Filter</span>
+            <button
+              type="button"
+              className={`key-cap-btn ${audio.interiorEffects ? 'key-cap-btn--listening' : ''}`}
+              onClick={() => {
+                getSharedAudioManager().playUi('toggle');
+                setAudioSettings({ interiorEffects: !audio.interiorEffects });
+              }}
+            >
+              {audio.interiorEffects ? 'ON' : 'OFF'}
+            </button>
           </div>
-          <input
-            type="range"
-            min={0}
-            max={1}
-            step={0.05}
-            value={audio.ambient}
-            onChange={(e) => setAudioSettings({ ambient: Number(e.target.value) })}
-            className="range-input"
-          />
-        </div>
 
-        <div className="toggle-row" style={{ borderBottom: 'none' }}>
-          <span>Mute All Audio</span>
-          <button
-            type="button"
-            className={`key-cap-btn ${audio.muted ? 'key-cap-btn--listening' : ''}`}
-            onClick={() => setAudioSettings({ muted: !audio.muted })}
-          >
-            {audio.muted ? 'MUTED' : 'ACTIVE'}
-          </button>
+          <div className="toggle-row">
+            <span>Spatial 3D Audio</span>
+            <button
+              type="button"
+              className={`key-cap-btn ${audio.spatialAudio ? 'key-cap-btn--listening' : ''}`}
+              onClick={() => {
+                getSharedAudioManager().playUi('toggle');
+                setAudioSettings({ spatialAudio: !audio.spatialAudio });
+              }}
+            >
+              {audio.spatialAudio ? 'ON' : 'OFF'}
+            </button>
+          </div>
+
+          <div className="toggle-row" style={{ borderBottom: 'none' }}>
+            <span>Mute All Audio</span>
+            <button
+              type="button"
+              className={`key-cap-btn ${audio.muted ? 'key-cap-btn--listening' : ''}`}
+              onClick={() => setAudioSettings({ muted: !audio.muted })}
+            >
+              {audio.muted ? 'MUTED' : 'ACTIVE'}
+            </button>
+          </div>
         </div>
 
         <div

@@ -1,3 +1,4 @@
+import { getSharedAudioManager } from '@audio/AudioManager';
 import { QUALITY_PRESET_ORDER } from '@optimization/QualityManager';
 import type { QualityPreset } from '@/types/graphics';
 
@@ -71,24 +72,51 @@ export function PauseMenu({
           <button
             type="button"
             className="menu-btn menu-btn--primary"
-            onClick={onResume}
+            onClick={() => {
+              getSharedAudioManager().playUi('confirm');
+              onResume();
+            }}
             data-testid="pause-resume-btn"
           >
             Resume Simulation
           </button>
-          <button type="button" className="menu-btn" onClick={onResetVehicle}>
+          <button
+            type="button"
+            className="menu-btn"
+            onClick={() => {
+              getSharedAudioManager().playUi('click');
+              onResetVehicle();
+            }}
+          >
             Reset Vehicle Position
           </button>
-          <button type="button" className="menu-btn" onClick={onOpenSettings}>
+          <button
+            type="button"
+            className="menu-btn"
+            onClick={() => {
+              getSharedAudioManager().playUi('click');
+              onOpenSettings();
+            }}
+          >
             Settings
           </button>
-          <button type="button" className="menu-btn" onClick={onOpenControls}>
+          <button
+            type="button"
+            className="menu-btn"
+            onClick={() => {
+              getSharedAudioManager().playUi('click');
+              onOpenControls();
+            }}
+          >
             Controls
           </button>
           <button
             type="button"
             className="menu-btn"
-            onClick={onReturnToMenu}
+            onClick={() => {
+              getSharedAudioManager().playUi('click');
+              onReturnToMenu();
+            }}
             data-testid="pause-main-menu-btn"
           >
             Return to Main Menu

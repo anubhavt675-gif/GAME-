@@ -75,6 +75,10 @@ export class InputManager {
     this.touch.setSensitivity(sensitivity);
   }
 
+  public isHornHeld(): boolean {
+    return this.keyboard.isActionHeld('horn');
+  }
+
   public update(dt: number, gameplayActive: boolean): InputState {
     if (this.keyboard.consumeActionJustPressed('pause')) {
       this.eventBus?.emit('input:action', { action: 'pause' });

@@ -36,12 +36,23 @@ export interface LoadingProgress {
   label: string;
 }
 
+export type HornStyle = 'air' | 'city';
+
 export interface AudioSettings {
   master: number;
   engine: number;
-  ambient: number;
+  effects: number;
+  environment: number;
+  weather: number;
+  traffic: number;
+  music: number;
   ui: number;
+  /** Backwards-compatible aggregate ambient scalar kept in sync by store/settings. */
+  ambient: number;
   muted: boolean;
+  interiorEffects: boolean;
+  spatialAudio: boolean;
+  hornStyle: HornStyle;
 }
 
 export interface EngineTelemetry {

@@ -70,3 +70,22 @@ All visual assets, photogrammetry PBR textures, 3D `.glb` models, HDRI environme
 
 - **Fonts (`public/assets/fonts/`)**: Barlow Condensed / Barlow (`LICENSE.txt` — SIL Open Font License 1.1).
 - **Menu Key Art (`public/assets/backgrounds/himalayan-truck-menu.webp`)**: Original in-project generated asset.
+
+---
+
+## 8. Vehicle & Environmental Audio Assets (`public/assets/audio/`)
+
+All Phase 10 MP3 audio files are stored locally under `public/assets/audio/` (`~0.84 MB` total across `46` assets, encoded via `ffmpeg` at `24 kHz` mono `48–80 kbps` MP3 with zero external runtime streaming).
+
+| Category / Local Files | Origin / Author / Source URL | License | Notes & Modifications |
+| --- | --- | --- | --- |
+| `engine/diesel_idle.mp3`, `diesel_low.mp3`, `diesel_med.mp3`, `diesel_high.mp3`, `diesel_start.mp3`, `diesel_stop.mp3` | Derived from Wikimedia Commons [`Detroit62.ogg`](https://commons.wikimedia.org/wiki/File:Detroit62.ogg) (6.2L Detroit Diesel engine recording) layered with procedural 6-cylinder harmonic pulse shaping | **CC0 1.0 Public Domain** (source recording + original project DSP) | Resampled & crossfade-looped per RPM center (`750 / 1150 / 1650 / 2250 RPM`); honestly mixed recording + DSP |
+| `engine/turbo_whistle.mp3`, `engine/engine_brake.mp3` | Original in-project procedural physical-modeling DSP | **CC0 / Original** | Bandpass turbo spool & exhaust compression braking loops |
+| `weather/rain_light.mp3`, `rain_heavy.mp3`, `rain_cabin.mp3` | Wikimedia Commons [`Rain (1).ogg`](https://commons.wikimedia.org/wiki/File:Rain_(1).ogg) | **Public Domain** | Sliced, filtered (`450–6500 Hz` light, `9000 Hz` heavy, `1350 Hz` interior cabin), & seamless equal-power looped |
+| `weather/thunder_clap.mp3` | Wikimedia Commons [`Rain and thunder (1).ogg`](https://commons.wikimedia.org/wiki/File:Rain_and_thunder_(1).ogg) | **Public Domain** | Lowpass-shaped thunder rumble burst trimmed for lightning synchronization |
+| `weather/snowstorm_wind.mp3` | Original in-project procedural wind synthesis | **CC0 / Original** | Bandpass (`220–2100 Hz`) modulated cold mountain blizzard wind loop |
+| `environment/pine_forest_day.mp3` | Wikimedia Commons [`Rain thunder and birds.ogg`](https://commons.wikimedia.org/wiki/File:Rain_thunder_and_birds.ogg) | **Public Domain** | Bandpass (`900–8000 Hz`) daytime mountain birdsong chorus |
+| `environment/mountain_wind.mp3`, `night_crickets.mp3`, `village_ambience.mp3` | Original in-project procedural synthesis | **CC0 / Original** | Seamless alpine wind, nocturnal cricket stridulation, & distant hamlet temple bell ambience |
+| `horn/indian_air_horn.mp3`, `city_horn.mp3` | Original in-project procedural horn synthesis | **CC0 / Original** | Non-melodic dual-trumpet (`311.1 Hz + 392.0 Hz`) & electric twin-tone (`415 Hz + 523.3 Hz`) loops |
+| `brakes/*`, `transmission/*`, `tyres/*`, `suspension/*`, `collision/*`, `interior/*`, `ui/*` | Original in-project procedural Foley synthesis (`scripts` / `build_phase10_audio.py`) | **CC0 / Original** | Filtered pneumatic releases, gate shift clunks, reverse chirp, 6 road surface tyre loops, impacts, switches |
+| `music/menu_himalayan_theme.mp3` | Original in-project instrumental composition | **CC0 / Original** | 16 s seamless Himalayan pentatonic (`D4–F#4–A4–B4–D5`) drone & acoustic flute motif |

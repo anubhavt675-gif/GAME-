@@ -1,6 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
-import { AudioManager } from '@audio/AudioManager';
+import { type AudioManager, getSharedAudioManager } from '@audio/AudioManager';
 import { InputManager } from '@controls/InputManager';
 import { LODManager } from '@optimization/LODManager';
 import { PerformanceManager } from '@optimization/PerformanceManager';
@@ -108,7 +108,7 @@ export interface GameEngineInitOptions {
 export class GameEngine {
   public readonly eventBus = new EventBus();
   public readonly resourceManager: ResourceManager;
-  public readonly audioManager = new AudioManager();
+  public readonly audioManager: AudioManager = getSharedAudioManager();
 
   private readonly options: GameEngineInitOptions;
   private readonly qualityManager: QualityManager;
@@ -144,6 +144,8 @@ export class GameEngine {
   private readonly targetQuatScratch = new THREE.Quaternion();
   private readonly streamFocusScratch = new THREE.Vector3();
   private readonly headingScratch = new THREE.Vector3();
+  private readonly camFwdScratch = new THREE.Vector3();
+  private readonly camUpScratch = new THREE.Vector3();
   private readonly cameraRayScratch = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: -1 });
   private readonly cameraRayGroups = packCollisionGroups(
     CollisionGroup.VEHICLE,
@@ -328,6 +330,10 @@ export class GameEngine {
 
       this.bindInternalEvents();
       this.inputManager.attach();
+      this.audioManager.unlock();
+      this.audioManager.fadeOutMenuMusic();
+      this.audioManager.preloadGameplayAssets();
+      this.audioManager.resumeGameplayAudio();
 
       this.reportProgress('physics', 3, 10, 'Loading Rapier WebAssembly physics engine...');
       await this.physicsWorld.init();
@@ -575,6 +581,18 @@ export class GameEngine {
         this.options.onContextLossChange?.(false);
         this.applyCurrentQuality();
       }),
+
+      this.eventBus.on('physics:collision', (event) => {
+        this.audioManager.handleCollision(event);
+      }),
+
+      this.eventBus.on('weather:audio', (events) => {
+        this.audioManager.handleWeatherAudio(events);
+      }),
+
+      this.eventBus.on('weather:thunder', ({ intensity }) => {
+        this.audioManager.triggerThunder(intensity);
+      }),
     );
   }
 
@@ -668,6 +686,44 @@ export class GameEngine {
             this.cameraManager.camera,
             this.qualityManager.getProfile().lodBias,
           );
+
+          const vehicleTelemetry =
+            this.vehicleManager.getVehicleTelemetry() ?? this.telemetrySnapshot.vehicle;
+          const cockpitStatus = this.vehicleManager.getCockpitStatus();
+          const lightState = this.vehicleManager.getLightingState();
+          const altitudeM = this.terrainManager.sampler.getHeightAt(
+            this.streamFocusScratch.x,
+            this.streamFocusScratch.z,
+          );
+          const forestDensity01 =
+            altitudeM >= 70 && altitudeM <= 410 ? 1 - Math.abs(altitudeM - 220) / 220 : 0.15;
+          const baseDistSq =
+            this.streamFocusScratch.x * this.streamFocusScratch.x +
+            (this.streamFocusScratch.z - 20) * (this.streamFocusScratch.z - 20);
+          const nearVillage01 = Math.max(0, 1 - Math.sqrt(baseDistSq) / 240);
+
+          this.camFwdScratch.set(0, 0, -1).applyQuaternion(this.cameraManager.camera.quaternion);
+          this.camUpScratch.set(0, 1, 0).applyQuaternion(this.cameraManager.camera.quaternion);
+
+          this.audioManager.update({
+            dt,
+            paused: this.paused,
+            cameraMode: this.cameraManager.getMode(),
+            cameraPosition: this.cameraManager.camera.position,
+            cameraForward: this.camFwdScratch,
+            cameraUp: this.camUpScratch,
+            vehiclePosition: this.targetPosScratch,
+            vehicleSpeedKmh: this.vehicleManager.getSpeedKmh(),
+            vehicle: vehicleTelemetry,
+            wiperMode: cockpitStatus.wiperMode,
+            turnSignal: lightState.turnSignal,
+            hazardLightsOn: lightState.hazardLightsOn,
+            hornHeld: this.inputManager.isHornHeld(),
+            weather: this.weatherManager.getTelemetrySnapshot(),
+            altitudeM,
+            forestDensity01: Math.max(0.1, Math.min(1, forestDensity01)),
+            nearVillage01,
+          });
         }
 
         if (this.physicsWorld.isDebugEnabled()) {
@@ -767,6 +823,7 @@ export class GameEngine {
     this.paused = false;
     this.physicsWorld.setPaused(false);
     this.inputManager.setGameplayInputActive(true);
+    this.audioManager.resumeGameplayAudio();
     this.gameLoop?.resume();
     this.eventBus.emit('engine:resumed');
     this.options.onPausedChange?.(false, 'user');
@@ -793,6 +850,12 @@ export class GameEngine {
         (mode) => this.vehicleManager.getCameraAnchor(mode),
       );
     }
+    const activeResetVt = this.vehicleManager.getVehicleTelemetry();
+    this.audioManager.resetVehicleAudio(
+      Boolean(activeResetVt?.engineRunning),
+      Boolean(activeResetVt?.handbrake),
+      activeResetVt?.gearLabel ?? 'N',
+    );
     this.eventBus.emit('vehicle:reset');
   }
 
@@ -1382,7 +1445,8 @@ export class GameEngine {
     this.sceneManager = null;
     this.physicsWorld.dispose();
     this.resourceManager.disposeAll();
-    this.audioManager.dispose();
+    this.audioManager.pauseGameplayAudio();
+    this.audioManager.horn.stop();
     this.renderer?.dispose();
     this.renderer = null;
     this.eventBus.clear();
