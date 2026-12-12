@@ -1,0 +1,42 @@
+{
+  "hatchback": {
+    "file": "/assets/vehicles/traffic/hatchback.glb",
+    "tris": 680,
+    "kb": 34.9
+  },
+  "sedan": {
+    "file": "/assets/vehicles/traffic/sedan.glb",
+    "tris": 680,
+    "kb": 34.9
+  },
+  "suv": {
+    "file": "/assets/vehicles/traffic/suv.glb",
+    "tris": 680,
+    "kb": 35.3
+  },
+  "pickup": {
+    "file": "/assets/vehicles/traffic/pickup.glb",
+    "tris": 668,
+    "kb": 34.6
+  },
+  "van": {
+    "file": "/assets/vehicles/traffic/van.glb",
+    "tris": 668,
+    "kb": 34.2
+  },
+  "indian_bus": {
+    "file": "/assets/vehicles/traffic/indian_bus.glb",
+    "tris": 948,
+    "kb": 44.2
+  },
+  "medium_truck": {
+    "file": "/assets/vehicles/traffic/medium_truck.glb",
+    "tris": 924,
+    "kb": 42.9
+  },
+  "heavy_truck": {
+    "file": "/assets/vehicles/traffic/heavy_truck.glb",
+    "tris": 1436,
+    "kb": 61.5
+  }
+}

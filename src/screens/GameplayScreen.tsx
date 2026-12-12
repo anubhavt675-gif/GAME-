@@ -134,6 +134,7 @@ export function GameplayScreen() {
   );
   const [terrainWireframe, setTerrainWireframe] = useState(false);
   const [showChunkBounds, setShowChunkBounds] = useState(false);
+  const [trafficLanesDebug, setTrafficLanesDebug] = useState(false);
   const [roadDebugFlags, setRoadDebugFlags] = useState<RoadDebugFlags>({
     showCenterline: false,
     showBoundaries: false,
@@ -319,6 +320,14 @@ export function GameplayScreen() {
           onSetWeatherImmediate={(mode) => engineRef.current?.setWeatherMode(mode, true)}
           onSetTimePreset={(preset) => {
             engineRef.current?.setTimePreset(preset);
+          }}
+          trafficLanesDebug={trafficLanesDebug}
+          onToggleTrafficLanes={() => {
+            const eng = engineRef.current;
+            if (!eng) return;
+            const next = !trafficLanesDebug;
+            eng.setTrafficDebugLanes(next);
+            setTrafficLanesDebug(next);
           }}
           onExitInspector={() => engineRef.current?.setInspectorMode(false)}
         />

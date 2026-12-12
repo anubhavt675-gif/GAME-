@@ -25,6 +25,8 @@ interface TerrainDebugPanelProps {
   onTeleportTestSection: (section: PhysicsTestSectionId) => void;
   onSetWeatherImmediate?: (mode: WeatherMode) => void;
   onSetTimePreset?: (preset: TimeOfDayPresetId) => void;
+  trafficLanesDebug?: boolean;
+  onToggleTrafficLanes?: () => void;
   onExitInspector: () => void;
 }
 
@@ -46,6 +48,8 @@ export function TerrainDebugPanel({
   onTeleportTestSection,
   onSetWeatherImmediate,
   onSetTimePreset,
+  trafficLanesDebug = false,
+  onToggleTrafficLanes,
   onExitInspector,
 }: TerrainDebugPanelProps) {
   const veh = telemetry.vehicle;
@@ -391,6 +395,37 @@ export function TerrainDebugPanel({
               </button>
             ))}
           </div>
+        </div>
+      )}
+
+      {telemetry.traffic && (
+        <div
+          style={{
+            borderTop: '1px solid var(--border-subtle)',
+            paddingTop: 8,
+            marginTop: 8,
+          }}
+        >
+          <div style={{ color: '#f6a12b', fontWeight: 700, marginBottom: 4 }}>
+            AI TRAFFIC DIAGNOSTICS ({telemetry.traffic.density} · {telemetry.traffic.activeCount}/
+            {telemetry.traffic.targetBudget})
+          </div>
+          <div style={{ fontSize: 10, color: 'var(--text-secondary)', marginBottom: 5 }}>
+            POOL {telemetry.traffic.pooledCount} · SPN/DSP {telemetry.traffic.totalSpawned}/
+            {telemetry.traffic.totalDespawned} · REC {telemetry.traffic.recoveryEvents} · SIM{' '}
+            {telemetry.traffic.simulationMs.toFixed(2)}ms · PHY{' '}
+            {telemetry.traffic.activePhysicsBodies} · AUD {telemetry.traffic.activeAudioSources}
+          </div>
+          {onToggleTrafficLanes && (
+            <button
+              type="button"
+              className={`hud-btn ${trafficLanesDebug ? 'hud-btn--active' : ''}`}
+              style={{ width: '100%' }}
+              onClick={onToggleTrafficLanes}
+            >
+              {trafficLanesDebug ? 'Hide Traffic Lane Overlay' : 'Show Traffic Lane Overlay'}
+            </button>
+          )}
         </div>
       )}
     </aside>

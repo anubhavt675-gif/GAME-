@@ -89,3 +89,11 @@ All Phase 10 MP3 audio files are stored locally under `public/assets/audio/` (`~
 | `horn/indian_air_horn.mp3`, `city_horn.mp3` | Original in-project procedural horn synthesis | **CC0 / Original** | Non-melodic dual-trumpet (`311.1 Hz + 392.0 Hz`) & electric twin-tone (`415 Hz + 523.3 Hz`) loops |
 | `brakes/*`, `transmission/*`, `tyres/*`, `suspension/*`, `collision/*`, `interior/*`, `ui/*` | Original in-project procedural Foley synthesis (`scripts` / `build_phase10_audio.py`) | **CC0 / Original** | Filtered pneumatic releases, gate shift clunks, reverse chirp, 6 road surface tyre loops, impacts, switches |
 | `music/menu_himalayan_theme.mp3` | Original in-project instrumental composition | **CC0 / Original** | 16 s seamless Himalayan pentatonic (`D4–F#4–A4–B4–D5`) drone & acoustic flute motif |
+
+---
+
+## 9. AI Traffic Vehicle Models (`public/assets/vehicles/traffic/`)
+
+| Local Model Files | Origin | License | Notes |
+| --- | --- | --- | --- |
+| `hatchback.glb`, `sedan.glb`, `suv.glb`, `pickup.glb`, `van.glb`, `indian_bus.glb`, `medium_truck.glb`, `heavy_truck.glb`, `manifest.json` | Original Phase 11 low/mid-poly procedural vehicle models (`scratch/build_phase11_traffic_glbs.py`) | **CC0 1.0 / Original** | `668–1,436` tris (`34.2–61.5 KB` each, `322.5 KB` total across all 8 categories) with named wheel pivots & emissive light materials |

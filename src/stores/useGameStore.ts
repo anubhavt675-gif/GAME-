@@ -5,6 +5,8 @@ import { getSharedAudioManager } from '@audio/AudioManager';
 import { normalizeAudioSettings } from '@audio/AudioSettings';
 import { DEFAULT_KEY_BINDINGS } from '@controls/KeyboardController';
 import type { MissionState } from '@gameplay/missions';
+import { DEFAULT_TRAFFIC_SETTINGS } from '@gameplay/traffic/TrafficConfig';
+import type { TrafficSettings } from '@gameplay/traffic/TrafficTypes';
 import {
   DEFAULT_DRIVING_OPTIONS,
   type CargoPresetId,
@@ -49,6 +51,7 @@ interface GameStoreState {
   touchSensitivity: number;
   forceTouchControls: boolean;
   weatherPreferences: WeatherPreferences;
+  trafficSettings: TrafficSettings;
 
   // Actions
   startSession: () => void;
@@ -76,6 +79,7 @@ interface GameStoreState {
   setForceTouchControls: (force: boolean) => void;
   setWeatherPreferences: (patch: Partial<WeatherPreferences>) => void;
   resetWeatherPreferences: () => void;
+  setTrafficSettings: (patch: Partial<TrafficSettings>) => void;
 }
 
 const initialCapabilities = detectHardwareCapabilities();
@@ -108,6 +112,7 @@ export const useGameStore = create<GameStoreState>()(
       touchSensitivity: 1.0,
       forceTouchControls: false,
       weatherPreferences: { ...DEFAULT_WEATHER_PREFERENCES },
+      trafficSettings: { ...DEFAULT_TRAFFIC_SETTINGS },
 
       startSession: () =>
         set({
@@ -227,6 +232,11 @@ export const useGameStore = create<GameStoreState>()(
 
       resetWeatherPreferences: () =>
         set({ weatherPreferences: { ...DEFAULT_WEATHER_PREFERENCES } }),
+
+      setTrafficSettings: (patch) =>
+        set((state) => ({
+          trafficSettings: { ...state.trafficSettings, ...patch },
+        })),
     }),
     {
       name: 'hts3d-preferences-v1',
@@ -247,6 +257,7 @@ export const useGameStore = create<GameStoreState>()(
         touchSensitivity: state.touchSensitivity,
         forceTouchControls: state.forceTouchControls,
         weatherPreferences: state.weatherPreferences,
+        trafficSettings: state.trafficSettings,
       }),
       merge: (persisted, current) => {
         const p = (persisted as Partial<GameStoreState> | undefined) ?? {};
@@ -273,6 +284,10 @@ export const useGameStore = create<GameStoreState>()(
           weatherPreferences: {
             ...DEFAULT_WEATHER_PREFERENCES,
             ...(p.weatherPreferences ?? {}),
+          },
+          trafficSettings: {
+            ...DEFAULT_TRAFFIC_SETTINGS,
+            ...(p.trafficSettings ?? {}),
           },
           cargoPreset: p.cargoPreset ?? current.cargoPreset,
         };

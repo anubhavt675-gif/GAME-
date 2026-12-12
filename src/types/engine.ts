@@ -3,6 +3,7 @@ import type { HeadlightMode } from '@vehicles/TruckLighting';
 import type { WiperSpeedMode } from '@vehicles/interior/WiperAnimator';
 import type { TurnSignalState } from '@vehicles/TruckConfig';
 import type { SurfaceType } from '@world/terrain/TerrainTypes';
+import type { TrafficDiagnosticsSnapshot } from '@gameplay/traffic/TrafficTypes';
 import type { WeatherTelemetrySnapshot } from '@world/weather/WeatherTypes';
 import type { QualityPreset } from './graphics';
 import type { PhysicsStatus } from './physics';
@@ -111,5 +112,6 @@ export interface EngineTelemetry {
   mirrorFpsHz: number;
   hornActive: boolean;
   weather: WeatherTelemetrySnapshot;
+  traffic?: TrafficDiagnosticsSnapshot;
   vehicle: VehicleTelemetrySnapshot;
 }

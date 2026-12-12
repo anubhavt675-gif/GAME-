@@ -2,6 +2,8 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { type AudioManager, getSharedAudioManager } from '@audio/AudioManager';
 import { InputManager } from '@controls/InputManager';
+import { TrafficManager } from '@gameplay/traffic/TrafficManager';
+import type { TrafficSettings } from '@gameplay/traffic/TrafficTypes';
 import { LODManager } from '@optimization/LODManager';
 import { PerformanceManager } from '@optimization/PerformanceManager';
 import { QualityManager } from '@optimization/QualityManager';
@@ -95,6 +97,7 @@ export interface GameEngineInitOptions {
   mirrorSettings?: MirrorSettings;
   touchSensitivity?: number;
   weatherPreferences?: Partial<WeatherPreferences>;
+  trafficSettings?: Partial<TrafficSettings>;
   onProgress?: (progress: LoadingProgress) => void;
   onReady?: () => void;
   onTelemetry?: (telemetry: EngineTelemetry) => void;
@@ -126,6 +129,8 @@ export class GameEngine {
   private readonly routeFoliage = new RouteFoliageManager();
   private readonly weatherManager: WeatherManager;
   private readonly vehicleManager = new VehicleManager();
+  private trafficManager: TrafficManager | null = null;
+  private initialTrafficSettings: Partial<TrafficSettings> | undefined;
   private readonly physicsTestTrack = new PhysicsTestTrack();
   private drivingOptions: TruckDrivingOptions;
   private cargoPreset: CargoPresetId;
@@ -220,6 +225,7 @@ export class GameEngine {
 
     const profile = this.qualityManager.getProfile();
     this.weatherManager = new WeatherManager(profile, options.weatherPreferences);
+    this.initialTrafficSettings = options.trafficSettings;
     this.telemetrySnapshot = {
       fps: 60,
       frameTimeMs: 16.67,
@@ -482,6 +488,18 @@ export class GameEngine {
       this.vehicleManager.applyMirrorSettings(this.mirrorSettings);
       this.vehicleManager.setCameraMode(this.cameraManager.getMode());
 
+      this.reportProgress('environment', 9.5, 10, 'Spawning AI Himalayan highway traffic...');
+      this.trafficManager = new TrafficManager({
+        roadManager: this.roadManager,
+        physicsWorld: this.physicsWorld,
+        scene: this.sceneManager.scene,
+        audioManager: this.audioManager,
+        qualityProfile: profile,
+        initialSettings: this.initialTrafficSettings,
+      });
+      await this.trafficManager.init();
+      if (this.disposed) return;
+
       if (this.vehicleManager.getTargetTransform(this.targetPosScratch, this.targetQuatScratch)) {
         this.cameraManager.snapToTarget(
           this.targetPosScratch,
@@ -705,6 +723,16 @@ export class GameEngine {
           this.camFwdScratch.set(0, 0, -1).applyQuaternion(this.cameraManager.camera.quaternion);
           this.camUpScratch.set(0, 1, 0).applyQuaternion(this.cameraManager.camera.quaternion);
 
+          const curWeatherSnapshot = this.weatherManager.getTelemetrySnapshot();
+          this.trafficManager?.update({
+            dt,
+            paused: this.paused,
+            playerPos: this.targetPosScratch,
+            playerSpeedKmh: this.vehicleManager.getSpeedKmh(),
+            cameraPos: this.cameraManager.camera.position,
+            weather: curWeatherSnapshot,
+          });
+
           this.audioManager.update({
             dt,
             paused: this.paused,
@@ -719,7 +747,7 @@ export class GameEngine {
             turnSignal: lightState.turnSignal,
             hazardLightsOn: lightState.hazardLightsOn,
             hornHeld: this.inputManager.isHornHeld(),
-            weather: this.weatherManager.getTelemetrySnapshot(),
+            weather: curWeatherSnapshot,
             altitudeM,
             forestDensity01: Math.max(0.1, Math.min(1, forestDensity01)),
             nearVillage01,
@@ -1274,6 +1302,19 @@ export class GameEngine {
     return this.weatherManager;
   }
 
+  public setTrafficSettings(patch: Partial<TrafficSettings>): void {
+    this.initialTrafficSettings = { ...this.initialTrafficSettings, ...patch };
+    this.trafficManager?.applySettings(patch);
+  }
+
+  public setTrafficDebugLanes(enabled: boolean): void {
+    this.trafficManager?.setDebugLanesVisible(enabled, this.sceneManager?.scene);
+  }
+
+  public getTrafficManager(): TrafficManager | null {
+    return this.trafficManager;
+  }
+
   private applyCurrentQuality(manual = false): void {
     const profile = this.qualityManager.getProfile();
     this.renderer?.applyQuality(profile, this.performanceManager.getEffectiveRenderScale());
@@ -1285,6 +1326,7 @@ export class GameEngine {
     this.visualTestZone.applyQuality(profile);
     this.routeFoliage.applyQuality(profile);
     this.weatherManager.applyQuality(profile);
+    this.trafficManager?.applyQuality(profile);
     this.vehicleManager.applyQuality(profile);
     if (this.sceneManager && this.cameraManager) {
       this.postProcessing?.applyQuality(
@@ -1379,6 +1421,7 @@ export class GameEngine {
     this.telemetrySnapshot.mirrorFpsHz = cockpitStatus.mirrorFpsHz;
     this.telemetrySnapshot.hornActive = performance.now() < this.hornUntilMs;
     this.telemetrySnapshot.weather = this.weatherManager.getTelemetrySnapshot();
+    this.telemetrySnapshot.traffic = this.trafficManager?.getDiagnostics();
     this.telemetrySnapshot.vehicle =
       this.vehicleManager.getVehicleTelemetry() ?? createEmptyVehicleTelemetry();
 
@@ -1436,6 +1479,8 @@ export class GameEngine {
     this.roadManager.dispose();
     this.terrainManager.dispose();
     this.weatherManager.dispose();
+    this.trafficManager?.dispose();
+    this.trafficManager = null;
     this.lodManager.clear();
     this.postProcessing?.dispose();
     this.postProcessing = null;

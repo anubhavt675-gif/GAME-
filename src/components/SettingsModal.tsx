@@ -1,4 +1,5 @@
 import { getSharedAudioManager } from '@audio/AudioManager';
+import { TRAFFIC_DENSITY_ORDER } from '@gameplay/traffic/TrafficConfig';
 import { QUALITY_PRESET_ORDER, QUALITY_PROFILES } from '@optimization/QualityManager';
 import { CARGO_PRESETS, type CargoPresetId } from '@physics/vehicle/VehiclePhysicsConfig';
 import { useGameStore } from '@stores/useGameStore';
@@ -30,6 +31,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
   const touchSensitivity = useGameStore((s) => s.touchSensitivity);
   const forceTouchControls = useGameStore((s) => s.forceTouchControls);
   const weatherPreferences = useGameStore((s) => s.weatherPreferences);
+  const trafficSettings = useGameStore((s) => s.trafficSettings);
 
   const setQualityPreset = useGameStore((s) => s.setQualityPreset);
   const setAutoQuality = useGameStore((s) => s.setAutoQuality);
@@ -45,6 +47,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
   const setTouchSensitivity = useGameStore((s) => s.setTouchSensitivity);
   const setForceTouchControls = useGameStore((s) => s.setForceTouchControls);
   const setWeatherPreferences = useGameStore((s) => s.setWeatherPreferences);
+  const setTrafficSettings = useGameStore((s) => s.setTrafficSettings);
 
   const handleSelectPreset = (preset: QualityPreset): void => {
     setQualityPreset(preset, true);
@@ -719,6 +722,84 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
                 }
               >
                 {weatherPreferences.windshieldEffectsEnabled ? 'ON' : 'OFF'}
+              </button>
+            </div>
+          </div>
+
+          <div
+            style={{
+              marginTop: 18,
+              paddingTop: 14,
+              borderTop: '1px solid var(--border-subtle)',
+            }}
+          >
+            <div className="menu-eyebrow" style={{ marginBottom: 10 }}>
+              AI Highway Traffic
+            </div>
+
+            <div className="toggle-row">
+              <span>AI Traffic Simulation</span>
+              <button
+                type="button"
+                className={`key-cap-btn ${trafficSettings.enabled ? 'key-cap-btn--listening' : ''}`}
+                onClick={() => setTrafficSettings({ enabled: !trafficSettings.enabled })}
+              >
+                {trafficSettings.enabled ? 'ENABLED' : 'OFF'}
+              </button>
+            </div>
+
+            <div className="form-group" style={{ marginTop: 10 }}>
+              <div className="form-label-row">
+                <span>Traffic Density</span>
+                <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
+                  {trafficSettings.density}
+                </span>
+              </div>
+              <div className="preset-grid" style={{ gridTemplateColumns: 'repeat(5, 1fr)' }}>
+                {TRAFFIC_DENSITY_ORDER.map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    className={`preset-btn ${trafficSettings.density === d ? 'preset-btn--active' : ''}`}
+                    onClick={() => setTrafficSettings({ density: d, enabled: d !== 'OFF' })}
+                  >
+                    {d}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="form-group">
+              <div className="form-label-row">
+                <span>AI Vehicle Detail</span>
+                <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
+                  {trafficSettings.vehicleDetail}
+                </span>
+              </div>
+              <div className="preset-grid" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
+                {(['LOW', 'MEDIUM', 'HIGH'] as const).map((det) => (
+                  <button
+                    key={det}
+                    type="button"
+                    className={`preset-btn ${trafficSettings.vehicleDetail === det ? 'preset-btn--active' : ''}`}
+                    onClick={() => setTrafficSettings({ vehicleDetail: det })}
+                  >
+                    {det}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="toggle-row" style={{ borderBottom: 'none' }}>
+              <span>AI Vehicle Night Headlights</span>
+              <button
+                type="button"
+                className={`key-cap-btn ${trafficSettings.headlightsEnabled ? 'key-cap-btn--listening' : ''}`}
+                onClick={() =>
+                  setTrafficSettings({ headlightsEnabled: !trafficSettings.headlightsEnabled })
+                }
+              >
+                {trafficSettings.headlightsEnabled ? 'ON' : 'OFF'}
               </button>
             </div>
           </div>
