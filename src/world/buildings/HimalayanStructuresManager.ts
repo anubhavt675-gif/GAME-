@@ -178,8 +178,7 @@ export class HimalayanStructuresManager implements IStructureManager {
     };
 
     const placements: Array<Promise<void>> = [
-      // Base Camp Depot & Garhwal Pass Welcome Signboard
-      placeLandmark('base-warehouse', STRUCTURE_SPECS.warehouse, 36, -1, 10.5, 5.2, 850, 1.0),
+      // Base Camp Garhwal Pass Welcome Signboard & Roadside Dhaba (Sharma Transport Yard replaces legacy base-warehouse)
       placeLandmark('base-dhaba', STRUCTURE_SPECS.dhaba, 72, 1, 7.2, 3.6, 820, 1.0),
       placeLandmark('base-pass-sign', STRUCTURE_SPECS.signboard, 94, -1, 1.8, 1.2, 650, 1.0, true),
 

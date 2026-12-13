@@ -24,8 +24,8 @@ export class LightingManager {
     this.sunLight.shadow.camera.right = this.shadowExtent;
     this.sunLight.shadow.camera.top = this.shadowExtent;
     this.sunLight.shadow.camera.bottom = -this.shadowExtent;
-    this.sunLight.shadow.bias = -0.00025;
-    this.sunLight.shadow.normalBias = 0.028;
+    this.sunLight.shadow.bias = -0.00035;
+    this.sunLight.shadow.normalBias = 0.022;
 
     this.hemiLight = new THREE.HemisphereLight(0x9bc7f2, 0x4b5740, 0.58);
     this.ambientLight = new THREE.AmbientLight(0xbfd4ea, 0.09);
@@ -102,7 +102,7 @@ export class LightingManager {
 
   public applyQuality(profile: QualityProfile): void {
     this.sunLight.castShadow = profile.shadowsEnabled;
-    this.shadowExtent = profile.preset === 'ULTRA' ? 120 : profile.preset === 'HIGH' ? 95 : 70;
+    this.shadowExtent = profile.preset === 'ULTRA' ? 88 : 66;
     this.sunLight.shadow.camera.left = -this.shadowExtent;
     this.sunLight.shadow.camera.right = this.shadowExtent;
     this.sunLight.shadow.camera.top = this.shadowExtent;

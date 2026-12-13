@@ -452,7 +452,10 @@ export class GameEngine {
       );
       if (this.disposed) return;
 
-      const structureExclusions = this.structures.getExclusionZones();
+      const structureExclusions = [
+        ...this.structures.getExclusionZones(),
+        ...this.transportYard.getExclusionZones(),
+      ];
       for (const sCol of this.structures.getColliderSpecs()) {
         this.physicsWorld.createStaticBox({
           tag: sCol.tag,
@@ -488,7 +491,7 @@ export class GameEngine {
       }
 
       this.reportProgress('environment', 9, 10, 'Building Sharma Transport Yard & Rampur Store...');
-      this.transportYard.init(this.sceneManager.scene, profile);
+      this.transportYard.init(this.sceneManager.scene, profile, this.resourceManager);
       for (const box of this.transportYard.getColliderSpecs()) {
         this.physicsWorld.createStaticBox({
           tag: box.tag,

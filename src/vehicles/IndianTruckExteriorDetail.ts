@@ -318,53 +318,21 @@ export function buildIndianTruckExteriorDetails(): IndianTruckExteriorBundle {
     }),
   );
 
-  const tailgateBoard = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(2.28, 1.14)), tailgateMat);
+  const tailgateBoard = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(2.14, 0.96)), tailgateMat);
   tailgateBoard.name = 'RearHornOkPleasePanel';
-  tailgateBoard.position.set(0, 1.98, 4.585);
+  tailgateBoard.position.set(0, 1.72, 4.585);
   group.add(tailgateBoard);
 
-  // 3. Olive-Drab Tarpaulin Rear Rope-Lacing Accent Strip (matches crisscrossed hemp ropes)
-  const ropeTex = trackTex(
-    makeCanvasTexture(512, 256, (ctx, w, h) => {
-      ctx.fillStyle = '#4a5530';
-      ctx.fillRect(0, 0, w, h);
-      // Fabric creases
-      ctx.strokeStyle = 'rgba(28, 34, 18, 0.45)';
-      ctx.lineWidth = 6;
-      for (let x = 24; x < w; x += 64) {
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x + 12, h);
-        ctx.stroke();
-      }
-      // Crisscrossed tan hemp cargo ropes
-      ctx.strokeStyle = '#c8b38a';
-      ctx.lineWidth = 5;
-      for (let x = -128; x < w + 128; x += 96) {
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x + 160, h);
-        ctx.moveTo(x + 160, 0);
-        ctx.lineTo(x, h);
-        ctx.stroke();
-      }
-    }),
+  // Clean dark metallic framing bars around tailgate artwork (prevents clipping/floating edges)
+  const trimMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x26292e, roughness: 0.55, metalness: 0.45 }),
   );
-  const ropeTarpaulinMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      name: 'Mat_TarpaulinRopes',
-      map: ropeTex,
-      color: 0xffffff,
-      roughness: 0.9,
-      metalness: 0.02,
-    }),
-  );
-  const rearTarpSkirt = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(2.3, 0.72, 0.04)),
-    ropeTarpaulinMat,
-  );
-  rearTarpSkirt.position.set(0, 2.9, 4.54);
-  group.add(rearTarpSkirt);
+  const topTrim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.2, 0.04, 0.03)), trimMat);
+  topTrim.position.set(0, 2.21, 4.585);
+  group.add(topTrim);
+  const botTrim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.2, 0.04, 0.03)), trimMat);
+  botTrim.position.set(0, 1.23, 4.585);
+  group.add(botTrim);
 
   // 4. Reflective Red-White Safety Chevron Bar + Tri-Color Tail Lamp Clusters
   const chevronTex = trackTex(

@@ -232,7 +232,7 @@ describe('THE LAST HIGHWAY — Story, Career, Yard & Mission Systems', () => {
     expect(up.shadowsEnabled).toBe(false);
     const high = qm.setTier('HIGH', true);
     expect(high.renderScale).toBe(1.0);
-    expect(high.shadowMapSize).toBe(1024);
+    expect(high.shadowMapSize).toBe(2048);
 
     // Verify 1% low FPS tracks slowest frame spikes accurately
     const tm = new TimeManager();
