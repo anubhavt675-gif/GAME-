@@ -9,6 +9,17 @@ export interface YardAnchorPose {
   yawRad: number;
 }
 
+interface GlbPlacement {
+  x: number;
+  y: number;
+  z: number;
+  rotX?: number;
+  rotY?: number;
+  rotZ?: number;
+  targetHeight?: number;
+  targetSize?: readonly [number, number, number];
+}
+
 function makeCanvasTexture(
   w: number,
   h: number,
@@ -36,12 +47,11 @@ function makeCanvasTexture(
 
 /**
  * Reference-faithful, realistic 3D Indian Logistics Complex: Sharma Transport Yard.
- * Features high-density PBR interlocking pavers with normal maps, baked ground-contact AO,
- * corrugated steel gabled industrial warehouse with closed gable ends, structural steel columns,
- * warm-lit open loading bay with racks & pallets, Sharma Garage with hooded rolling shutter,
- * Sharma Transport Co. office with 3D recessed windows, chhajja sun-shades, AC condenser & ribbed
- * Sintex tank, weathered industrial orange gateway with baseplates & guard cabin, precast concrete
- * boundary wall, and real CC0 3D botanical shrubs.
+ * Built with 5 photo-scanned CC0 Poly Haven PBR texture sets (Albedo + Normal + ARM)
+ * and 19 real CC0 Poly Haven 3D GLB models (rolling shutter door, architectural windows,
+ * exterior AC unit, oil barrels, sculpted tyres, warehouse racks, cargo boxes/crates,
+ * hand truck, hanging industrial lamps, gutters, floodlights, CCTV cameras, fire extinguisher,
+ * electrical utility boxes, planter boxes, and dense botanical shrubs).
  */
 export class SharmaTransportYard {
   public readonly group = new THREE.Group();
@@ -101,6 +111,89 @@ export class SharmaTransportYard {
     }
   }
 
+  private loadPbrSet(
+    basePath: string,
+    repeatX: number,
+    repeatY: number,
+    anisotropy: number,
+  ): {
+    albedo: THREE.Texture | null;
+    normal: THREE.Texture | null;
+    arm: THREE.Texture | null;
+  } {
+    return {
+      albedo: this.loadOptionalWebp(`${basePath}_albedo.webp`, repeatX, repeatY, true, anisotropy),
+      normal: this.loadOptionalWebp(`${basePath}_normal.webp`, repeatX, repeatY, false, anisotropy),
+      arm: this.loadOptionalWebp(`${basePath}_arm.webp`, repeatX, repeatY, false, anisotropy),
+    };
+  }
+
+  /**
+   * Asynchronously loads a cached CC0 GLB model via ResourceManager, normalizes its pivot
+   * so X/Z are centered and bottom sits flush at y=0, scales to target dimensions, and adds
+   * all requested instances to `parent`.
+   */
+  private placeGlbInstances(
+    resourceManager: ResourceManager | undefined,
+    url: string,
+    parent: THREE.Object3D,
+    placements: readonly GlbPlacement[],
+    castShadows: boolean,
+  ): void {
+    if (!resourceManager || typeof document === 'undefined' || placements.length === 0) return;
+
+    void resourceManager
+      .loadGLTF(url)
+      .then((gltf) => {
+        if (this.disposed) return;
+        const template = gltf.scene;
+        template.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(template);
+        const size = new THREE.Vector3();
+        const center = new THREE.Vector3();
+        box.getSize(size);
+        box.getCenter(center);
+
+        const nativeW = Math.max(0.05, size.x);
+        const nativeH = Math.max(0.05, size.y);
+        const nativeD = Math.max(0.05, size.z);
+        const nativeMinY = box.min.y;
+
+        for (const p of placements) {
+          const pivot = new THREE.Group();
+          pivot.position.set(p.x, p.y, p.z);
+          pivot.rotation.set(p.rotX ?? 0, p.rotY ?? 0, p.rotZ ?? 0);
+
+          const clone = template.clone(true);
+          if (p.targetSize) {
+            const sx = p.targetSize[0] / nativeW;
+            const sy = p.targetSize[1] / nativeH;
+            const sz = p.targetSize[2] / nativeD;
+            clone.scale.set(sx, sy, sz);
+            clone.position.set(-center.x * sx, -nativeMinY * sy, -center.z * sz);
+          } else {
+            const s = (p.targetHeight ?? nativeH) / nativeH;
+            clone.scale.setScalar(s);
+            clone.position.set(-center.x * s, -nativeMinY * s, -center.z * s);
+          }
+
+          clone.traverse((child) => {
+            if ((child as THREE.Mesh).isMesh) {
+              const m = child as THREE.Mesh;
+              m.castShadow = castShadows;
+              m.receiveShadow = true;
+            }
+          });
+
+          pivot.add(clone);
+          parent.add(pivot);
+        }
+      })
+      .catch(() => {
+        // Graceful fallback if model fetch fails in offline/test mode
+      });
+  }
+
   public init(
     scene: THREE.Scene,
     profile: QualityProfile,
@@ -110,97 +203,37 @@ export class SharmaTransportYard {
     const castShadows = profile.shadowsEnabled && profile.preset !== 'LOW';
     const aniso = Math.max(1, profile.maxAnisotropy);
     const y = this.groundY;
+    const surfaceY = y + 0.03; // clears any slight heightmap undulation beneath the courtyard pad
 
     const trackTex = (t: THREE.CanvasTexture | null): THREE.CanvasTexture | null => {
       if (t) this.textures.push(t);
       return t;
     };
 
-    // ==================== PROCEDURAL + LOCAL CC0 PBR TEXTURES ====================
-    // 1. High-Density Interlocking Grey Concrete Paver Courtyard (albedo + beveled normal map)
-    const paverAlbedo = trackTex(
-      makeCanvasTexture(
-        512,
-        512,
-        (ctx, w, h) => {
-          ctx.fillStyle = '#5c6168';
-          ctx.fillRect(0, 0, w, h);
-          const bw = 32;
-          const bh = 16;
-          for (let row = 0; row < h / bh; row++) {
-            const offset = (row % 2) * (bw * 0.5);
-            for (let col = -1; col < w / bw + 1; col++) {
-              const x = col * bw + offset;
-              const py = row * bh;
-              const hash = (row * 37 + col * 73 + row * col * 11) & 31;
-              const shade = 112 + (hash - 15);
-              const warm = (hash & 3) * 2;
-              ctx.fillStyle = `rgb(${shade + warm}, ${shade + 2}, ${shade + 4})`;
-              ctx.fillRect(x + 1.5, py + 1.5, bw - 3, bh - 3);
-              // Subtle top-left highlight & bottom-right bevel shadow
-              ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
-              ctx.fillRect(x + 1.5, py + 1.5, bw - 3, 2);
-              ctx.fillStyle = 'rgba(25, 28, 34, 0.24)';
-              ctx.fillRect(x + 1.5, py + bh - 3.5, bw - 3, 2);
-              ctx.strokeStyle = 'rgba(32, 36, 42, 0.65)';
-              ctx.lineWidth = 1.4;
-              ctx.strokeRect(x + 1, py + 1, bw - 2, bh - 2);
-            }
-          }
-          // Subtle dust & tyre-rubber weathering
-          for (let i = 0; i < 65; i++) {
-            ctx.fillStyle =
-              i % 3 === 0 ? 'rgba(138, 124, 100, 0.075)' : 'rgba(42, 46, 52, 0.055)';
-            ctx.beginPath();
-            ctx.arc((i * 89) % w, (i * 137) % h, 14 + (i % 22), 0, Math.PI * 2);
-            ctx.fill();
-          }
-        },
-        { repeatX: 28, repeatY: 44, anisotropy: aniso },
-      ),
-    );
+    // ==================== REAL PHOTO-SCANNED CC0 POLY HAVEN PBR SETS ====================
+    const paversPbr = this.loadPbrSet('/assets/pbr/roads/interlocking_pavers', 16, 26, aniso);
+    const corrPbr = this.loadPbrSet('/assets/pbr/warehouses/corrugated_iron', 8, 3, aniso);
+    const plasterPbr = this.loadPbrSet('/assets/pbr/buildings/painted_plaster', 3, 2, aniso);
+    const concretePbr = this.loadPbrSet('/assets/pbr/buildings/concrete_wall', 6, 1, aniso);
+    const metalPlatePbr = this.loadPbrSet('/assets/pbr/garages/metal_plate', 1, 3, aniso);
 
-    const paverNormal = trackTex(
-      makeCanvasTexture(
-        512,
-        512,
-        (ctx, w, h) => {
-          // Neutral tangent-space normal (128, 128, 255)
-          ctx.fillStyle = 'rgb(128, 128, 255)';
-          ctx.fillRect(0, 0, w, h);
-          const bw = 32;
-          const bh = 16;
-          for (let row = 0; row < h / bh; row++) {
-            const offset = (row % 2) * (bw * 0.5);
-            for (let col = -1; col < w / bw + 1; col++) {
-              const x = col * bw + offset;
-              const py = row * bh;
-              // Top bevel tilts +Y, bottom tilts -Y, left tilts -X, right tilts +X
-              ctx.fillStyle = 'rgb(128, 178, 240)';
-              ctx.fillRect(x + 2, py + 1.5, bw - 4, 2);
-              ctx.fillStyle = 'rgb(128, 78, 240)';
-              ctx.fillRect(x + 2, py + bh - 3.5, bw - 4, 2);
-              ctx.fillStyle = 'rgb(84, 128, 240)';
-              ctx.fillRect(x + 1.5, py + 2, 2, bh - 4);
-              ctx.fillStyle = 'rgb(172, 128, 240)';
-              ctx.fillRect(x + bw - 3.5, py + 2, 2, bh - 4);
-            }
-          }
-        },
-        { repeatX: 28, repeatY: 44, isColor: false, anisotropy: aniso },
-      ),
-    );
-
-    // 2. Ground-Contact Baked AO Skirt Texture (soft dark gradient around building footprints)
+    // Ground-Contact Baked AO Skirt Texture (soft dark gradient around building footprints)
     const groundAOTex = trackTex(
       makeCanvasTexture(
         128,
         128,
         (ctx, w, h) => {
           ctx.clearRect(0, 0, w, h);
-          const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, w * 0.22, w * 0.5, h * 0.5, w * 0.5);
+          const grad = ctx.createRadialGradient(
+            w * 0.5,
+            h * 0.5,
+            w * 0.22,
+            w * 0.5,
+            h * 0.5,
+            w * 0.5,
+          );
           grad.addColorStop(0, 'rgba(10, 12, 16, 0.52)');
-          grad.addColorStop(0.7, 'rgba(10, 12, 16, 0.28)');
+          grad.addColorStop(0.7, 'rgba(10, 12, 16, 0.26)');
           grad.addColorStop(1, 'rgba(10, 12, 16, 0.0)');
           ctx.fillStyle = grad;
           ctx.fillRect(0, 0, w, h);
@@ -230,123 +263,7 @@ export class SharmaTransportYard {
       parent.add(aoPlane);
     };
 
-    // 3. Corrugated Industrial Steel Siding (Local Poly Haven CC0 WebP)
-    const corrAlbedo = this.loadOptionalWebp(
-      '/assets/textures/buildings/corrugated_tin_albedo.webp',
-      8,
-      3,
-      true,
-      aniso,
-    );
-    const corrNormal = this.loadOptionalWebp(
-      '/assets/textures/buildings/corrugated_tin_normal.webp',
-      8,
-      3,
-      false,
-      aniso,
-    );
-    const woodAlbedo = this.loadOptionalWebp(
-      '/assets/textures/buildings/timber_wood_albedo.webp',
-      2,
-      2,
-      true,
-      aniso,
-    );
-
-    // 4. Ribbed Metal Rolling Shutter Texture (albedo + normal)
-    const shutterTex = trackTex(
-      makeCanvasTexture(
-        256,
-        256,
-        (ctx, w, h) => {
-          ctx.fillStyle = '#737c86';
-          ctx.fillRect(0, 0, w, h);
-          for (let row = 0; row < h; row += 10) {
-            const g = ctx.createLinearGradient(0, row, 0, row + 10);
-            g.addColorStop(0, '#9ba5b0');
-            g.addColorStop(0.5, '#6e7782');
-            g.addColorStop(1, '#3f4752');
-            ctx.fillStyle = g;
-            ctx.fillRect(0, row, w, 10);
-          }
-          // Subtle dust at bottom of shutter
-          const dust = ctx.createLinearGradient(0, h * 0.72, 0, h);
-          dust.addColorStop(0, 'rgba(92, 82, 68, 0)');
-          dust.addColorStop(1, 'rgba(92, 82, 68, 0.32)');
-          ctx.fillStyle = dust;
-          ctx.fillRect(0, h * 0.72, w, h * 0.28);
-          // Guide rails & central pull handle
-          ctx.fillStyle = '#26303d';
-          ctx.fillRect(0, 0, 12, h);
-          ctx.fillRect(w - 12, 0, 12, h);
-          ctx.fillStyle = '#18202c';
-          ctx.fillRect(w * 0.43, h - 38, w * 0.14, 10);
-        },
-        { anisotropy: aniso },
-      ),
-    );
-    const shutterNormal = trackTex(
-      makeCanvasTexture(
-        128,
-        256,
-        (ctx, w, h) => {
-          for (let row = 0; row < h; row += 10) {
-            ctx.fillStyle = 'rgb(128, 178, 245)';
-            ctx.fillRect(0, row, w, 4);
-            ctx.fillStyle = 'rgb(128, 128, 255)';
-            ctx.fillRect(0, row + 4, w, 3);
-            ctx.fillStyle = 'rgb(128, 76, 245)';
-            ctx.fillRect(0, row + 7, w, 3);
-          }
-        },
-        { isColor: false, anisotropy: aniso },
-      ),
-    );
-
-    // 5. Recessed Multi-Pane Mullioned Window Glass Texture
-    const windowTex = trackTex(
-      makeCanvasTexture(
-        256,
-        256,
-        (ctx, w, h) => {
-          const g = ctx.createLinearGradient(0, 0, w * 0.6, h);
-          g.addColorStop(0, '#3a5572');
-          g.addColorStop(0.45, '#1d2d40');
-          g.addColorStop(1, '#0d1520');
-          ctx.fillStyle = g;
-          ctx.fillRect(0, 0, w, h);
-          // Diagonal sky reflection band
-          ctx.fillStyle = 'rgba(195, 226, 252, 0.18)';
-          ctx.beginPath();
-          ctx.moveTo(0, 0);
-          ctx.lineTo(w * 0.58, 0);
-          ctx.lineTo(0, h * 0.62);
-          ctx.closePath();
-          ctx.fill();
-          // Interior venetian blinds hint
-          ctx.fillStyle = 'rgba(12, 18, 28, 0.22)';
-          for (let by = 18; by < h; by += 14) {
-            ctx.fillRect(0, by, w, 3);
-          }
-          // Inner dark steel frame & 3x2 mullions
-          ctx.strokeStyle = '#1b2430';
-          ctx.lineWidth = 12;
-          ctx.strokeRect(6, 6, w - 12, h - 12);
-          ctx.lineWidth = 7;
-          ctx.beginPath();
-          ctx.moveTo(w / 3, 0);
-          ctx.lineTo(w / 3, h);
-          ctx.moveTo((w * 2) / 3, 0);
-          ctx.lineTo((w * 2) / 3, h);
-          ctx.moveTo(0, h / 2);
-          ctx.lineTo(w, h / 2);
-          ctx.stroke();
-        },
-        { anisotropy: aniso },
-      ),
-    );
-
-    // 6. Weathered Yellow & Black Hazard Curb Texture
+    // Weathered Yellow & Black Hazard Curb Texture (paint markings)
     const curbTex = trackTex(
       makeCanvasTexture(
         256,
@@ -356,7 +273,6 @@ export class SharmaTransportYard {
             ctx.fillStyle = (x / 64) % 2 === 0 ? '#dca412' : '#1b1e24';
             ctx.fillRect(x, 0, 64, h);
           }
-          // Subtle tyre scuffs & dust
           for (let i = 0; i < 45; i++) {
             ctx.fillStyle = i % 2 === 0 ? 'rgba(90, 82, 68, 0.16)' : 'rgba(20, 22, 26, 0.14)';
             ctx.fillRect((i * 47) % w, (i * 19) % h, 10 + (i % 14), 4);
@@ -366,178 +282,113 @@ export class SharmaTransportYard {
       ),
     );
 
-    // 7. Weathered Cream Stucco Plaster (albedo + fine bump/normal)
-    const stuccoTex = trackTex(
-      makeCanvasTexture(
-        256,
-        256,
-        (ctx, w, h) => {
-          ctx.fillStyle = '#e8dec8';
-          ctx.fillRect(0, 0, w, h);
-          for (let i = 0; i < 1600; i++) {
-            const sx = (i * 53 + (i >> 3) * 19) % w;
-            const sy = (i * 97 + (i >> 2) * 13) % h;
-            ctx.fillStyle = i % 2 === 0 ? 'rgba(162, 146, 120, 0.16)' : 'rgba(255, 250, 238, 0.14)';
-            ctx.fillRect(sx, sy, 2 + (i % 3), 2 + (i % 2));
-          }
-          // Subtle rain-streak weathering near top/bottom
-          const streak = ctx.createLinearGradient(0, 0, 0, h);
-          streak.addColorStop(0, 'rgba(95, 86, 72, 0.14)');
-          streak.addColorStop(0.2, 'rgba(95, 86, 72, 0)');
-          streak.addColorStop(0.85, 'rgba(95, 86, 72, 0)');
-          streak.addColorStop(1, 'rgba(84, 74, 60, 0.18)');
-          ctx.fillStyle = streak;
-          ctx.fillRect(0, 0, w, h);
-        },
-        { repeatX: 3, repeatY: 2, anisotropy: aniso },
-      ),
-    );
-
-    // 8. Precast Concrete Wall Panel Texture (albedo + normal)
-    const precastWallTex = trackTex(
-      makeCanvasTexture(
-        512,
-        256,
-        (ctx, w, h) => {
-          ctx.fillStyle = '#a4abb2';
-          ctx.fillRect(0, 0, w, h);
-          // Subtle aggregate grain
-          for (let i = 0; i < 1400; i++) {
-            ctx.fillStyle = i % 2 === 0 ? 'rgba(70, 76, 84, 0.12)' : 'rgba(220, 224, 228, 0.1)';
-            ctx.fillRect((i * 71) % w, (i * 43) % h, 3, 2);
-          }
-          // Recessed precast panel border
-          ctx.strokeStyle = 'rgba(54, 60, 68, 0.55)';
-          ctx.lineWidth = 6;
-          ctx.strokeRect(18, 22, w - 36, h - 44);
-          // Bottom soil-splash gradient
-          const splash = ctx.createLinearGradient(0, h * 0.65, 0, h);
-          splash.addColorStop(0, 'rgba(78, 70, 56, 0)');
-          splash.addColorStop(1, 'rgba(78, 70, 56, 0.34)');
-          ctx.fillStyle = splash;
-          ctx.fillRect(0, h * 0.65, w, h * 0.35);
-        },
-        { repeatX: 6, repeatY: 1, anisotropy: aniso },
-      ),
-    );
-
-    // 9. Brushed Weathered Industrial Orange Steel (Gateway)
-    const orangeSteelTex = trackTex(
-      makeCanvasTexture(
-        256,
-        512,
-        (ctx, w, h) => {
-          ctx.fillStyle = '#d95314';
-          ctx.fillRect(0, 0, w, h);
-          // Horizontal cladding panel seams
-          for (let sy = 64; sy < h; sy += 64) {
-            ctx.fillStyle = 'rgba(65, 22, 6, 0.35)';
-            ctx.fillRect(0, sy, w, 3);
-            ctx.fillStyle = 'rgba(255, 195, 145, 0.18)';
-            ctx.fillRect(0, sy + 3, w, 2);
-          }
-          // Subtle brushed grain & edge wear
-          for (let i = 0; i < 600; i++) {
-            ctx.fillStyle = i % 2 === 0 ? 'rgba(255, 210, 170, 0.06)' : 'rgba(70, 20, 4, 0.07)';
-            ctx.fillRect((i * 37) % w, (i * 83) % h, 18, 2);
-          }
-        },
-        { repeatX: 1, repeatY: 2, anisotropy: aniso },
-      ),
-    );
-
-    // ==================== SHARED PBR MATERIALS ====================
+    // ==================== SHARED PBR MATERIALS (FULL ALBEDO + NORMAL + ARM) ====================
     const yardPadMat = new THREE.MeshStandardMaterial({
-      map: paverAlbedo,
-      normalMap: paverNormal,
+      map: paversPbr.albedo,
+      normalMap: paversPbr.normal,
       normalScale: new THREE.Vector2(1.05, 1.05),
-      color: 0xd8dde3,
-      roughness: 0.85,
+      aoMap: paversPbr.arm,
+      aoMapIntensity: 0.5,
+      roughnessMap: paversPbr.arm,
+      color: 0xd8dde2,
+      roughness: 0.92,
       metalness: 0.04,
     });
     const concreteMat = new THREE.MeshStandardMaterial({
-      map: precastWallTex,
-      color: 0xb5bcc4,
-      roughness: 0.9,
+      map: concretePbr.albedo,
+      normalMap: concretePbr.normal,
+      normalScale: new THREE.Vector2(0.95, 0.95),
+      aoMap: concretePbr.arm,
+      aoMapIntensity: 0.45,
+      roughnessMap: concretePbr.arm,
+      color: 0xdde2e7,
+      roughness: 0.92,
       metalness: 0.02,
     });
     const concreteCapMat = new THREE.MeshStandardMaterial({
-      color: 0xc2c8cf,
-      roughness: 0.84,
-      metalness: 0.03,
+      map: concretePbr.albedo,
+      normalMap: concretePbr.normal,
+      normalScale: new THREE.Vector2(0.65, 0.65),
+      color: 0xe4e8ec,
+      roughness: 0.85,
+      metalness: 0.02,
     });
     const plasterCreamMat = new THREE.MeshStandardMaterial({
-      map: stuccoTex,
-      color: 0xf4ecdc,
-      roughness: 0.86,
+      map: plasterPbr.albedo,
+      normalMap: plasterPbr.normal,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      aoMap: plasterPbr.arm,
+      aoMapIntensity: 0.45,
+      roughnessMap: plasterPbr.arm,
+      color: 0xf7f0e2,
+      roughness: 0.92,
       metalness: 0.02,
     });
     const orangeDadoMat = new THREE.MeshStandardMaterial({
-      map: stuccoTex,
-      color: 0xd2551c,
-      roughness: 0.78,
+      map: plasterPbr.albedo,
+      normalMap: plasterPbr.normal,
+      normalScale: new THREE.Vector2(0.8, 0.8),
+      roughnessMap: plasterPbr.arm,
+      color: 0xe36222,
+      roughness: 0.82,
       metalness: 0.04,
     });
     const gatewayOrangeMat = new THREE.MeshStandardMaterial({
-      map: orangeSteelTex,
-      color: 0xf06522,
-      roughness: 0.42,
-      metalness: 0.28,
-    });
-    const navyFasciaMat = new THREE.MeshStandardMaterial({
-      color: 0x162235,
-      roughness: 0.48,
-      metalness: 0.28,
+      map: metalPlatePbr.albedo,
+      normalMap: metalPlatePbr.normal,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      aoMap: metalPlatePbr.arm,
+      aoMapIntensity: 0.35,
+      roughnessMap: metalPlatePbr.arm,
+      color: 0xff6d24,
+      roughness: 0.56,
+      metalness: 0.16,
     });
     const corrugatedWallMat = new THREE.MeshStandardMaterial({
-      map: corrAlbedo,
-      normalMap: corrNormal,
-      normalScale: new THREE.Vector2(1.35, 1.35),
-      color: 0x9aa4b0,
-      roughness: 0.56,
-      metalness: 0.46,
+      map: corrPbr.albedo,
+      normalMap: corrPbr.normal,
+      normalScale: new THREE.Vector2(1.25, 1.25),
+      aoMap: corrPbr.arm,
+      aoMapIntensity: 0.5,
+      roughnessMap: corrPbr.arm,
+      color: 0xd6dde5,
+      roughness: 0.72,
+      metalness: 0.28,
     });
     const gableWallMat = new THREE.MeshStandardMaterial({
-      map: corrAlbedo,
-      normalMap: corrNormal,
-      normalScale: new THREE.Vector2(1.25, 1.25),
-      color: 0x929ca8,
-      roughness: 0.58,
-      metalness: 0.44,
+      map: corrPbr.albedo,
+      normalMap: corrPbr.normal,
+      normalScale: new THREE.Vector2(1.15, 1.15),
+      aoMap: corrPbr.arm,
+      aoMapIntensity: 0.5,
+      roughnessMap: corrPbr.arm,
+      color: 0xcfd7e0,
+      roughness: 0.74,
+      metalness: 0.28,
       side: THREE.DoubleSide,
     });
     const roofDarkSteelMat = new THREE.MeshStandardMaterial({
-      map: corrAlbedo,
-      normalMap: corrNormal,
-      normalScale: new THREE.Vector2(1.2, 1.2),
-      color: 0x454f5d,
-      roughness: 0.5,
-      metalness: 0.56,
+      map: corrPbr.albedo,
+      normalMap: corrPbr.normal,
+      normalScale: new THREE.Vector2(1.1, 1.1),
+      roughnessMap: corrPbr.arm,
+      color: 0x64707f,
+      roughness: 0.68,
+      metalness: 0.35,
     });
     const darkSteelMat = new THREE.MeshStandardMaterial({
-      color: 0x242b34,
-      roughness: 0.5,
-      metalness: 0.66,
+      map: metalPlatePbr.albedo,
+      normalMap: metalPlatePbr.normal,
+      roughnessMap: metalPlatePbr.arm,
+      color: 0x353f4b,
+      roughness: 0.62,
+      metalness: 0.42,
     });
     const interiorDarkMat = new THREE.MeshStandardMaterial({
       color: 0x1a2028,
       roughness: 0.92,
       metalness: 0.1,
       side: THREE.DoubleSide,
-    });
-    const shutterMat = new THREE.MeshStandardMaterial({
-      map: shutterTex,
-      normalMap: shutterNormal,
-      normalScale: new THREE.Vector2(1.1, 1.1),
-      color: 0xcbd5e1,
-      roughness: 0.44,
-      metalness: 0.58,
-    });
-    const windowMat = new THREE.MeshStandardMaterial({
-      map: windowTex,
-      color: 0xffffff,
-      roughness: 0.14,
-      metalness: 0.42,
     });
     const clerestoryGlassMat = new THREE.MeshStandardMaterial({
       color: 0x94b8d4,
@@ -557,36 +408,10 @@ export class SharmaTransportYard {
       roughness: 0.64,
       metalness: 0.08,
     });
-    const woodPalletMat = new THREE.MeshStandardMaterial({
-      map: woodAlbedo,
-      color: 0xc2935b,
-      roughness: 0.86,
-      metalness: 0.02,
-    });
-    const cardboardMat = new THREE.MeshStandardMaterial({
-      color: 0xb08452,
-      roughness: 0.9,
-      metalness: 0.0,
-    });
     const darkRubberMat = new THREE.MeshStandardMaterial({
       color: 0x181b20,
       roughness: 0.9,
       metalness: 0.05,
-    });
-    const blueDrumMat = new THREE.MeshStandardMaterial({
-      color: 0x1e40af,
-      roughness: 0.46,
-      metalness: 0.42,
-    });
-    const yellowDrumMat = new THREE.MeshStandardMaterial({
-      color: 0xd99b08,
-      roughness: 0.44,
-      metalness: 0.38,
-    });
-    const terracottaPotMat = new THREE.MeshStandardMaterial({
-      color: 0xb4532a,
-      roughness: 0.84,
-      metalness: 0.02,
     });
     const warmLampMat = new THREE.MeshStandardMaterial({
       color: 0xfff3c4,
@@ -596,60 +421,18 @@ export class SharmaTransportYard {
     });
     this.nightEmissiveMats.push(warmLampMat);
 
-    // Helper: 3D recessed window assembly (frame + recessed glass + overhanging chhajja + sill)
-    const addArchitecturalWindow = (
-      parent: THREE.Object3D,
-      pos: [number, number, number],
-      width: number,
-      height: number,
-      facingAxis: '+X' | '+Z',
-    ): void => {
-      const wg = new THREE.Group();
-      wg.position.set(pos[0], pos[1], pos[2]);
-      if (facingAxis === '+Z') {
-        wg.rotation.y = -Math.PI * 0.5;
-      }
-      // Outer charcoal steel frame casing
-      const frame = new THREE.Mesh(
-        new THREE.BoxGeometry(0.16, height + 0.14, width + 0.14),
-        darkSteelMat,
-      );
-      wg.add(frame);
-      // Slightly recessed reflective glass pane
-      const glass = new THREE.Mesh(new THREE.BoxGeometry(0.18, height, width), windowMat);
-      glass.position.x = 0.01;
-      wg.add(glass);
-      // Concrete stone sill below window
-      const sill = new THREE.Mesh(
-        new THREE.BoxGeometry(0.34, 0.11, width + 0.28),
-        concreteCapMat,
-      );
-      sill.position.set(0.11, -height * 0.5 - 0.1, 0);
-      sill.castShadow = castShadows;
-      wg.add(sill);
-      // Overhanging Indian concrete chhajja sun-shade above window
-      const chhajja = new THREE.Mesh(
-        new THREE.BoxGeometry(0.46, 0.11, width + 0.34),
-        concreteCapMat,
-      );
-      chhajja.position.set(0.17, height * 0.5 + 0.12, 0);
-      chhajja.castShadow = castShadows;
-      wg.add(chhajja);
-      parent.add(wg);
-    };
-
     // ==================== 1. INTERLOCKING PAVER COURTYARD & MARKINGS ====================
-    const padMesh = new THREE.Mesh(new THREE.BoxGeometry(30, 0.36, 48), yardPadMat);
-    padMesh.position.set(-19, y - 0.18, 11.5);
+    const padMesh = new THREE.Mesh(new THREE.BoxGeometry(30, 0.56, 48), yardPadMat);
+    padMesh.position.set(-19, surfaceY - 0.28, 11.5);
     padMesh.receiveShadow = true;
     this.group.add(padMesh);
 
-    const apronMesh = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.34, 18), yardPadMat);
-    apronMesh.position.set(-5.0, y - 0.17, -4.5);
+    const apronMesh = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.52, 18), yardPadMat);
+    apronMesh.position.set(-5.0, surfaceY - 0.265, -4.5);
     apronMesh.receiveShadow = true;
     this.group.add(apronMesh);
 
-    // Static ground colliders (100% flush with highway surface)
+    // Static ground colliders (flush with highway surface)
     this.staticColliders.push({
       tag: 'surface:asphalt',
       position: [-19, y - 0.5, 11.5],
@@ -661,42 +444,41 @@ export class SharmaTransportYard {
       halfExtents: [5.5, 0.5, 9.5],
     });
 
-    // Painted Truck Parking Bay lines + beveled concrete wheel stop
+    // Painted Truck Parking Bay lines + concrete wheel stop
     const bayLineGeo = new THREE.BoxGeometry(0.18, 0.02, 11.2);
     for (const dx of [-2.45, 2.45]) {
       const line = new THREE.Mesh(bayLineGeo, yellowSafetyMat);
-      line.position.set(this.truckSpawnXZ[0] + dx, y + 0.012, this.truckSpawnXZ[1]);
+      line.position.set(this.truckSpawnXZ[0] + dx, surfaceY + 0.012, this.truckSpawnXZ[1]);
       line.receiveShadow = true;
       this.group.add(line);
     }
     const backStop = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.22, 0.32), concreteCapMat);
-    backStop.position.set(this.truckSpawnXZ[0], y + 0.11, this.truckSpawnXZ[1] + 5.9);
+    backStop.position.set(this.truckSpawnXZ[0], surfaceY + 0.11, this.truckSpawnXZ[1] + 5.9);
     backStop.castShadow = castShadows;
     backStop.receiveShadow = true;
     this.group.add(backStop);
 
-    // Yellow & black safety apron strip along warehouse & garage loading frontage
     const apronStripe = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.018, 22.0), curbMat);
-    apronStripe.position.set(-20.6, y + 0.012, 10.5);
+    apronStripe.position.set(-20.6, surfaceY + 0.012, 10.5);
     apronStripe.receiveShadow = true;
     this.group.add(apronStripe);
 
     // White directional exit arrow painted on interlocking pavers near orange gateway
     const arrowMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.85 });
     const arrowShaft = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.018, 2.4), arrowMat);
-    arrowShaft.position.set(-8.5, y + 0.012, -2.2);
+    arrowShaft.position.set(-8.5, surfaceY + 0.012, -2.2);
     arrowShaft.receiveShadow = true;
     this.group.add(arrowShaft);
     const arrowHead = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.0, 3), arrowMat);
     arrowHead.rotation.x = -Math.PI * 0.5;
-    arrowHead.position.set(-8.5, y + 0.014, -3.7);
+    arrowHead.position.set(-8.5, surfaceY + 0.014, -3.7);
     arrowHead.receiveShadow = true;
     this.group.add(arrowHead);
 
     // ==================== 2. SHARMA TRANSPORT CO. OFFICE (LEFT) ====================
     const officeGroup = new THREE.Group();
     officeGroup.name = 'SharmaTransportOffice';
-    officeGroup.position.set(-28.5, y, 27.5);
+    officeGroup.position.set(-28.5, surfaceY, 27.5);
     addGroundAO(officeGroup, 0, 0, 10.6, 12.2);
 
     const officeBody = new THREE.Mesh(new THREE.BoxGeometry(7.2, 3.6, 8.6), plasterCreamMat);
@@ -705,7 +487,6 @@ export class SharmaTransportYard {
     officeBody.receiveShadow = true;
     officeGroup.add(officeBody);
 
-    // Concrete base plinth + burnt-orange lower dado band wrapping building base
     const officePlinth = new THREE.Mesh(new THREE.BoxGeometry(7.52, 0.22, 8.92), concreteCapMat);
     officePlinth.position.y = 0.11;
     officePlinth.receiveShadow = true;
@@ -716,7 +497,6 @@ export class SharmaTransportYard {
     officeDado.receiveShadow = true;
     officeGroup.add(officeDado);
 
-    // Flat overhanging concrete roof slab + recessed parapet coping
     const officeRoof = new THREE.Mesh(new THREE.BoxGeometry(8.1, 0.28, 9.5), concreteCapMat);
     officeRoof.position.y = 3.74;
     officeRoof.castShadow = castShadows;
@@ -730,10 +510,47 @@ export class SharmaTransportYard {
     officeParapetCap.position.y = 4.31;
     officeGroup.add(officeParapetCap);
 
-    // Two 3D recessed multi-pane windows with chhajja sun-shades & stone sills facing courtyard (+X)
+    // Concrete chhajja sun-shades & sills framing the REAL 3D GLB architectural windows
     for (const wz of [-1.85, 1.85]) {
-      addArchitecturalWindow(officeGroup, [3.62, 2.04, wz], 1.85, 1.24, '+X');
+      const chhajja = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.11, 2.25), concreteCapMat);
+      chhajja.position.set(3.78, 2.84, wz);
+      chhajja.castShadow = castShadows;
+      officeGroup.add(chhajja);
+      const sill = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.11, 2.15), concreteCapMat);
+      sill.position.set(3.72, 1.32, wz);
+      sill.castShadow = castShadows;
+      officeGroup.add(sill);
     }
+
+    // REAL 3D CC0 GLB Architectural Windows on Office (+X facade, proud of wall surface)
+    this.placeGlbInstances(
+      resourceManager,
+      '/models/buildings/rollershutter_window_01.glb',
+      officeGroup,
+      [
+        { x: 3.74, y: 1.36, z: -1.85, rotY: Math.PI * 0.5, targetHeight: 1.42 },
+        { x: 3.74, y: 1.36, z: 1.85, rotY: Math.PI * 0.5, targetHeight: 1.42 },
+      ],
+      castShadows,
+    );
+
+    // REAL 3D CC0 GLB Exterior AC Condenser Unit mounted on Office facade
+    this.placeGlbInstances(
+      resourceManager,
+      '/models/buildings/exterior_aircon_unit.glb',
+      officeGroup,
+      [{ x: 3.92, y: 1.95, z: 3.6, rotY: Math.PI * 0.5, targetHeight: 0.78 }],
+      castShadows,
+    );
+
+    // REAL 3D CC0 GLB Electrical Utility Box on Office side wall
+    this.placeGlbInstances(
+      resourceManager,
+      '/models/buildings/utility_box_01.glb',
+      officeGroup,
+      [{ x: 2.3, y: 1.35, z: -4.42, rotY: Math.PI, targetHeight: 0.72 }],
+      castShadows,
+    );
 
     // Side recessed steel entry door with concrete step & awning (facing -Z toward garage)
     const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(1.26, 2.3, 0.18), concreteCapMat);
@@ -746,30 +563,7 @@ export class SharmaTransportYard {
     doorChhajja.position.set(1.2, 2.36, -4.52);
     officeGroup.add(doorChhajja);
 
-    // Wall-mounted AC Outdoor Condenser Unit (box + fan shroud + mounting brackets + copper conduit)
-    const acWhiteMat = new THREE.MeshStandardMaterial({
-      color: 0xebeff4,
-      roughness: 0.48,
-      metalness: 0.16,
-    });
-    const acBox = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.62, 0.88), acWhiteMat);
-    acBox.position.set(3.8, 2.38, 3.65);
-    acBox.castShadow = castShadows;
-    officeGroup.add(acBox);
-    const acFan = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.06, 14), darkRubberMat);
-    acFan.rotation.z = Math.PI * 0.5;
-    acFan.position.set(3.98, 2.38, 3.55);
-    officeGroup.add(acFan);
-    for (const bz of [3.32, 3.98]) {
-      const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.06, 0.06), darkSteelMat);
-      bracket.position.set(3.78, 2.04, bz);
-      officeGroup.add(bracket);
-    }
-    const acPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.6, 8), darkRubberMat);
-    acPipe.position.set(3.68, 2.72, 4.02);
-    officeGroup.add(acPipe);
-
-    // Rooftop Ribbed Black Sintex Water Tank on concrete plinth + outlet PVC pipe
+    // Rooftop Ribbed Black Sintex Water Tank on concrete plinth
     const tankPlinth = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.35, 1.85), concreteCapMat);
     tankPlinth.position.set(-1.2, 4.42, 1.2);
     officeGroup.add(tankPlinth);
@@ -792,14 +586,8 @@ export class SharmaTransportYard {
     );
     tankLid.position.set(-1.2, 6.1, 1.2);
     officeGroup.add(tankLid);
-    const tankPipe = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.04, 0.04, 0.72, 8),
-      concreteCapMat,
-    );
-    tankPipe.position.set(-0.38, 4.65, 1.2);
-    officeGroup.add(tankPipe);
 
-    // Sharma Transport Co. Charcoal & Amber Steel-Framed Fascia Signboard
+    // Sharma Transport Co. Steel-Framed Fascia Signboard
     const officeSignTex = trackTex(
       makeCanvasTexture(512, 128, (ctx, w, h) => {
         ctx.fillStyle = '#151e2c';
@@ -837,22 +625,21 @@ export class SharmaTransportYard {
     // ==================== 3. INDUSTRIAL WAREHOUSE & SHARMA GARAGE (CENTER) ====================
     const hallGroup = new THREE.Group();
     hallGroup.name = 'SharmaIndustrialWarehouse';
-    hallGroup.position.set(-28.0, y, 8.5);
+    hallGroup.position.set(-28.0, surfaceY, 8.5);
     addGroundAO(hallGroup, 0, 0, 14.2, 25.5);
 
-    const hallW = 10.4; // depth along X
-    const hallL = 22.0; // length along Z (Garage z=+6..+11, Open Loading Bay z=-8..+5)
+    const hallW = 10.4;
+    const hallL = 22.0;
     const wallH = 5.4;
     const roofPeakOffset = 1.24;
 
-    // Back wall (-X), north end wall (-Z), south end wall (+Z)
     const backWall = new THREE.Mesh(new THREE.BoxGeometry(0.32, wallH, hallL), corrugatedWallMat);
     backWall.position.set(-hallW * 0.5, wallH * 0.5, 0);
     backWall.castShadow = castShadows;
     backWall.receiveShadow = true;
     hallGroup.add(backWall);
 
-    // Closed triangular gable geometry for -Z and +Z ends (eliminates open gap under pitched roof)
+    // Closed triangular gable walls
     const gableShape = new THREE.Shape();
     gableShape.moveTo(-hallW * 0.5, 0);
     gableShape.lineTo(hallW * 0.5, 0);
@@ -873,12 +660,6 @@ export class SharmaTransportYard {
       hallGroup.add(gableTri);
     }
 
-    // 3D louvered gable vent on the front/south peak
-    const ventBox = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.68, 0.92), darkSteelMat);
-    ventBox.position.set(hallW * 0.5 + 0.14, wallH - 0.52, -2.8);
-    hallGroup.add(ventBox);
-
-    // Front (+X) corrugated spandrel & translucent clerestory skylight band
     const frontUpperSpandrel = new THREE.Mesh(
       new THREE.BoxGeometry(0.32, 1.35, hallL),
       corrugatedWallMat,
@@ -894,7 +675,6 @@ export class SharmaTransportYard {
     clerestory.position.set(hallW * 0.5, wallH - 1.36, 0);
     hallGroup.add(clerestory);
 
-    // Garage side front wall (z = +3.0..+11.0)
     const garageFrontWall = new THREE.Mesh(
       new THREE.BoxGeometry(0.32, wallH - 1.35, 8.0),
       corrugatedWallMat,
@@ -904,7 +684,7 @@ export class SharmaTransportYard {
     garageFrontWall.receiveShadow = true;
     hallGroup.add(garageFrontWall);
 
-    // Extruded dark-steel structural I-beam columns framing the front facade & loading bay
+    // Extruded dark-steel structural I-beam columns
     const colGeo = new THREE.BoxGeometry(0.38, wallH, 0.34);
     for (const cz of [-10.9, -8.8, 2.8, 4.9, 9.6, 10.9]) {
       const col = new THREE.Mesh(colGeo, darkSteelMat);
@@ -913,7 +693,7 @@ export class SharmaTransportYard {
       hallGroup.add(col);
     }
 
-    // Pitched standing-seam corrugated gable roof + ridge cap + eaves gutters & downspouts
+    // Pitched corrugated gable roof + ridge cap
     const roofHalfSpan = hallW * 0.58;
     const roofPitchRad = 0.22;
     const roofSlopeGeo = new THREE.BoxGeometry(roofHalfSpan, 0.2, hallL + 1.3);
@@ -935,7 +715,7 @@ export class SharmaTransportYard {
     ridgeCap.position.set(0, wallH + 1.26, 0);
     hallGroup.add(ridgeCap);
 
-    // Front eaves gutter & rainwater downspouts
+    // Sleek dark-steel eaves gutter & corner downspouts (keeps garage facade 100% unobstructed)
     const frontGutter = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.2, hallL + 1.2), darkSteelMat);
     frontGutter.position.set(hallW * 0.5 + 0.52, wallH - 0.02, 0);
     hallGroup.add(frontGutter);
@@ -946,7 +726,7 @@ export class SharmaTransportYard {
       hallGroup.add(pipe);
     }
 
-    // Dark interior floor & ceiling inside open loading bay
+    // Interior floor & dark ceiling inside open loading bay
     const bayInteriorFloor = new THREE.Mesh(
       new THREE.BoxGeometry(hallW - 0.4, 0.06, 13.0),
       concreteMat,
@@ -961,57 +741,74 @@ export class SharmaTransportYard {
     bayInteriorCeil.position.set(0, wallH - 0.1, -3.5);
     hallGroup.add(bayInteriorCeil);
 
-    // Warm overhead industrial pendant lights + non-shadowing interior PointLight (adds realistic bay glow)
-    for (const lz of [-6.0, -2.5, 0.8]) {
-      const fixture = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.42, 0.56, 0.22, 12),
-        darkSteelMat,
-      );
-      fixture.position.set(0.8, wallH - 0.45, lz);
-      hallGroup.add(fixture);
-      const bulb = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.08, 12), warmLampMat);
-      bulb.position.set(0.8, wallH - 0.56, lz);
-      hallGroup.add(bulb);
-    }
-    this.interiorLight = new THREE.PointLight(0xffd9a0, 14, 24, 2);
-    this.interiorLight.position.set(0.6, wallH - 1.1, -3.0);
+    // REAL 3D CC0 GLB Hanging Industrial Pendant Lamps inside loading bay + warm PointLight
+    this.placeGlbInstances(
+      resourceManager,
+      '/models/warehouses/hanging_industrial_lamp.glb',
+      hallGroup,
+      [
+        { x: 0.9, y: wallH - 1.35, z: -6.0, targetHeight: 1.25 },
+        { x: 0.9, y: wallH - 1.35, z: -2.5, targetHeight: 1.25 },
+        { x: 0.9, y: wallH - 1.35, z: 0.8, targetHeight: 1.25 },
+      ],
+      false,
+    );
+    this.interiorLight = new THREE.PointLight(0xffd9a0, 16, 26, 2);
+    this.interiorLight.position.set(0.8, wallH - 1.2, -3.0);
     this.interiorLight.castShadow = false;
     hallGroup.add(this.interiorLight);
 
-    // Steel Warehouse Storage Racks + Wooden Pallets + Cargo Cartons inside loading bay
-    const rackPostGeo = new THREE.BoxGeometry(0.12, 3.8, 0.12);
-    const rackShelfGeo = new THREE.BoxGeometry(1.6, 0.1, 3.4);
-    const palletGeo = new THREE.BoxGeometry(1.2, 0.16, 1.2);
-    const cartonGeo = new THREE.BoxGeometry(0.95, 0.82, 0.95);
-    for (const rz of [-6.8, -2.4]) {
-      for (const px of [-3.4, -2.0]) {
-        for (const pz of [rz - 1.5, rz + 1.5]) {
-          const post = new THREE.Mesh(rackPostGeo, blueDrumMat);
-          post.position.set(px, 1.9, pz);
-          hallGroup.add(post);
-        }
-      }
-      for (const sy of [1.3, 2.65]) {
-        const shelf = new THREE.Mesh(rackShelfGeo, orangeDadoMat);
-        shelf.position.set(-2.7, sy, rz);
-        hallGroup.add(shelf);
-        for (const cz of [rz - 0.85, rz + 0.85]) {
-          const pal = new THREE.Mesh(palletGeo, woodPalletMat);
-          pal.position.set(-2.7, sy + 0.12, cz);
-          hallGroup.add(pal);
-          const box = new THREE.Mesh(cartonGeo, cardboardMat);
-          box.position.set(-2.7, sy + 0.6, cz);
-          hallGroup.add(box);
-        }
-      }
-      const floorPal = new THREE.Mesh(palletGeo, woodPalletMat);
-      floorPal.position.set(-0.4, 0.12, rz);
-      hallGroup.add(floorPal);
-      const floorBox = new THREE.Mesh(cartonGeo, cardboardMat);
-      floorBox.position.set(-0.4, 0.62, rz);
-      floorBox.castShadow = castShadows;
-      hallGroup.add(floorBox);
-    }
+    // REAL 3D CC0 GLB Steel Warehouse Racks & Shelving inside the open loading bay
+    this.placeGlbInstances(
+      resourceManager,
+      '/models/warehouses/steel_frame_shelves_01.glb',
+      hallGroup,
+      [
+        { x: -3.2, y: 0.06, z: -6.8, rotY: Math.PI * 0.5, targetHeight: 2.85 },
+        { x: -3.2, y: 0.06, z: -3.6, rotY: Math.PI * 0.5, targetHeight: 2.85 },
+      ],
+      castShadows,
+    );
+    this.placeGlbInstances(
+      resourceManager,
+      '/models/warehouses/worn_metal_rack.glb',
+      hallGroup,
+      [{ x: -3.1, y: 0.06, z: -0.4, rotY: Math.PI * 0.5, targetHeight: 2.65 }],
+      castShadows,
+    );
+
+    // REAL 3D CC0 GLB Cardboard Cargo Cartons, Wooden Crates & Hand Truck in loading bay
+    this.placeGlbInstances(
+      resourceManager,
+      '/models/props/wooden_crate_01.glb',
+      hallGroup,
+      [
+        { x: -0.5, y: 0.06, z: -6.4, rotY: 0.14, targetHeight: 1.05 },
+        { x: -0.5, y: 1.11, z: -6.4, rotY: -0.1, targetHeight: 0.92 },
+        { x: -0.7, y: 0.06, z: -4.8, rotY: 0.42, targetHeight: 1.05 },
+        { x: 1.2, y: 0.06, z: -7.1, rotY: -0.25, targetHeight: 0.95 },
+      ],
+      castShadows,
+    );
+    this.placeGlbInstances(
+      resourceManager,
+      '/models/props/cardboard_box_01.glb',
+      hallGroup,
+      [
+        { x: -0.3, y: 0.06, z: -2.1, rotY: 0.2, targetHeight: 0.82 },
+        { x: 0.65, y: 0.06, z: -2.4, rotY: -0.35, targetHeight: 0.72 },
+        { x: -0.2, y: 0.88, z: -2.1, rotY: 0.55, targetHeight: 0.68 },
+        { x: 1.4, y: 0.06, z: -0.6, rotY: 0.15, targetHeight: 0.78 },
+      ],
+      castShadows,
+    );
+    this.placeGlbInstances(
+      resourceManager,
+      '/models/warehouses/hand_truck.glb',
+      hallGroup,
+      [{ x: 2.6, y: 0.06, z: 1.4, rotY: -0.85, targetHeight: 1.35 }],
+      castShadows,
+    );
 
     // Yellow steel safety bollards guarding the open loading bay jambs
     const bollardGeo = new THREE.CylinderGeometry(0.11, 0.11, 1.05, 10);
@@ -1022,16 +819,22 @@ export class SharmaTransportYard {
       hallGroup.add(bollard);
     }
 
-    // SHARMA GARAGE Bay (Recessed Rolling Shutter + Hood Box + Navy Signboard + Fire Extinguisher)
-    const shutterHood = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.44, 4.66), darkSteelMat);
-    shutterHood.position.set(hallW * 0.5 + 0.22, 3.84, 7.2);
-    shutterHood.castShadow = castShadows;
-    hallGroup.add(shutterHood);
-
-    const shutterMesh = new THREE.Mesh(new THREE.BoxGeometry(0.18, 3.65, 4.4), shutterMat);
-    shutterMesh.position.set(hallW * 0.5 + 0.16, 1.85, 7.2);
-    shutterMesh.receiveShadow = true;
-    hallGroup.add(shutterMesh);
+    // REAL 3D CC0 GLB Rolling Shutter Door for SHARMA GARAGE (proud of garage wall face)
+    this.placeGlbInstances(
+      resourceManager,
+      '/models/garages/rollershutter_door.glb',
+      hallGroup,
+      [
+        {
+          x: hallW * 0.5 + 0.34,
+          y: 0.0,
+          z: 7.2,
+          rotY: Math.PI * 0.5,
+          targetSize: [4.45, 3.72, 0.36],
+        },
+      ],
+      castShadows,
+    );
 
     const garageSignTex = trackTex(
       makeCanvasTexture(512, 96, (ctx, w, h) => {
@@ -1050,15 +853,24 @@ export class SharmaTransportYard {
       new THREE.BoxGeometry(0.18, 0.82, 5.0),
       new THREE.MeshStandardMaterial({ map: garageSignTex, roughness: 0.42 }),
     );
-    garageSign.position.set(hallW * 0.5 + 0.24, 4.42, 7.2);
+    garageSign.position.set(hallW * 0.5 + 0.26, 4.42, 7.2);
     hallGroup.add(garageSign);
 
-    const fireBox = new THREE.Mesh(
-      new THREE.BoxGeometry(0.24, 0.72, 0.36),
-      new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4, metalness: 0.2 }),
+    // REAL 3D CC0 GLB Red Fire Extinguisher + Electrical Utility Box beside Garage Shutter
+    this.placeGlbInstances(
+      resourceManager,
+      '/models/garages/korean_fire_extinguisher_01.glb',
+      hallGroup,
+      [{ x: hallW * 0.5 + 0.34, y: 0.0, z: 4.3, rotY: Math.PI * 0.5, targetHeight: 0.72 }],
+      castShadows,
     );
-    fireBox.position.set(hallW * 0.5 + 0.22, 1.45, 4.2);
-    hallGroup.add(fireBox);
+    this.placeGlbInstances(
+      resourceManager,
+      '/models/buildings/utility_box_01.glb',
+      hallGroup,
+      [{ x: hallW * 0.5 + 0.22, y: 1.55, z: 3.55, rotY: Math.PI * 0.5, targetHeight: 0.74 }],
+      castShadows,
+    );
 
     this.group.add(hallGroup);
 
@@ -1068,35 +880,44 @@ export class SharmaTransportYard {
       halfExtents: [5.3, 2.7, 11.1],
     });
 
-    // Workshop Equipment: Yellow & Dark-Blue Steel Oil Drums + Stacked Black Spare Tyres
-    const drumGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.92, 14);
-    const drumPositions: Array<[number, number, boolean]> = [
-      [-22.2, 18.8, true],
-      [-22.2, 19.6, false],
-      [-22.2, 20.4, true],
-      [-21.4, 19.2, false],
-    ];
-    for (const [dx, dz, isYellow] of drumPositions) {
-      const drum = new THREE.Mesh(drumGeo, isYellow ? yellowDrumMat : blueDrumMat);
-      drum.position.set(dx, y + 0.46, dz);
-      drum.castShadow = castShadows;
-      drum.receiveShadow = true;
-      this.group.add(drum);
-    }
-
-    const tyreGeo = new THREE.TorusGeometry(0.42, 0.17, 10, 16);
-    tyreGeo.rotateX(Math.PI * 0.5);
-    for (let i = 0; i < 3; i++) {
-      const tyre = new THREE.Mesh(tyreGeo, darkRubberMat);
-      tyre.position.set(-22.1, y + 0.17 + i * 0.3, 17.3);
-      tyre.castShadow = castShadows;
-      this.group.add(tyre);
-    }
+    // REAL 3D CC0 GLB Industrial Oil Barrels & Sculpted Rubber Spare Tyres outside Sharma Garage
+    this.placeGlbInstances(
+      resourceManager,
+      '/models/props/barrel_01.glb',
+      this.group,
+      [
+        { x: -22.2, y: surfaceY, z: 18.8, rotY: 0.4, targetHeight: 0.94 },
+        { x: -22.2, y: surfaceY, z: 20.3, rotY: 1.9, targetHeight: 0.94 },
+      ],
+      castShadows,
+    );
+    this.placeGlbInstances(
+      resourceManager,
+      '/models/props/barrel_02.glb',
+      this.group,
+      [
+        { x: -22.2, y: surfaceY, z: 19.55, rotY: 2.5, targetHeight: 0.92 },
+        { x: -21.45, y: surfaceY, z: 19.2, rotY: 0.9, targetHeight: 0.92 },
+      ],
+      castShadows,
+    );
+    this.placeGlbInstances(
+      resourceManager,
+      '/models/props/old_tyre.glb',
+      this.group,
+      [
+        { x: -22.1, y: surfaceY, z: 17.3, rotX: Math.PI * 0.5, rotY: 0.3, targetHeight: 0.95 },
+        { x: -22.1, y: surfaceY + 0.28, z: 17.3, rotX: Math.PI * 0.5, rotY: 1.4, targetHeight: 0.95 },
+        { x: -22.1, y: surfaceY + 0.56, z: 17.3, rotX: Math.PI * 0.5, rotY: 2.7, targetHeight: 0.95 },
+        { x: -22.2, y: surfaceY, z: 16.3, rotY: 0.65, targetHeight: 0.92 },
+      ],
+      castShadows,
+    );
 
     // ==================== 4. ICONIC ORANGE ENTRANCE GATEWAY & GUARD CABIN ====================
     const gateGroup = new THREE.Group();
     gateGroup.name = 'SharmaOrangeGateway';
-    gateGroup.position.set(-7.0, y, -7.5);
+    gateGroup.position.set(-7.0, surfaceY, -7.5);
 
     const pierGeo = new THREE.BoxGeometry(1.15, 6.2, 1.15);
     for (const gx of [-4.8, 4.8]) {
@@ -1106,7 +927,6 @@ export class SharmaTransportYard {
       pier.castShadow = castShadows;
       pier.receiveShadow = true;
       gateGroup.add(pier);
-      // Dark steel anchor baseplate + concrete plinth
       const basePlate = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.12, 1.32), darkSteelMat);
       basePlate.position.set(gx, 0.5, 0);
       gateGroup.add(basePlate);
@@ -1145,21 +965,29 @@ export class SharmaTransportYard {
       gateGroup.add(fascia);
     }
 
-    // Twin angled gooseneck LED floodlight lamps atop the orange gateway
-    for (const fx of [-2.8, 2.8]) {
-      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.65, 0.1), darkSteelMat);
-      arm.position.set(fx, 7.45, 0.35);
-      arm.rotation.x = 0.38;
-      gateGroup.add(arm);
-      const housing = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.14, 0.38), navyFasciaMat);
-      housing.position.set(fx, 7.75, 0.55);
-      housing.rotation.x = 0.25;
-      gateGroup.add(housing);
-      const lens = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.06, 0.28), warmLampMat);
-      lens.position.set(fx, 7.68, 0.56);
-      lens.rotation.x = 0.25;
-      gateGroup.add(lens);
-    }
+    // REAL 3D CC0 GLB Outdoor Security Floodlights atop the orange gateway
+    this.placeGlbInstances(
+      resourceManager,
+      '/models/props/security_light.glb',
+      gateGroup,
+      [
+        { x: -2.8, y: 7.22, z: 0.42, rotY: 0, targetHeight: 0.62 },
+        { x: 2.8, y: 7.22, z: 0.42, rotY: 0, targetHeight: 0.62 },
+      ],
+      castShadows,
+    );
+
+    // REAL 3D CC0 GLB CCTV Security Cameras on Gateway Pier & Guard Cabin
+    this.placeGlbInstances(
+      resourceManager,
+      '/models/props/security_camera_01.glb',
+      gateGroup,
+      [
+        { x: -4.2, y: 4.8, z: 0.55, rotY: 0.45, targetHeight: 0.38 },
+        { x: 4.2, y: 4.8, z: 0.55, rotY: -0.45, targetHeight: 0.38 },
+      ],
+      castShadows,
+    );
 
     // Security Guard Cabin nestled beside the left orange gate pier
     const cabinX = -7.0;
@@ -1176,8 +1004,18 @@ export class SharmaTransportYard {
     cabinRoof.position.set(cabinX, 2.86, 0.2);
     cabinRoof.castShadow = castShadows;
     gateGroup.add(cabinRoof);
-    addArchitecturalWindow(gateGroup, [cabinX, 1.65, 1.52], 1.65, 0.92, '+Z');
-    addArchitecturalWindow(gateGroup, [cabinX + 1.32, 1.65, 0.2], 1.48, 0.92, '+X');
+
+    // REAL 3D CC0 GLB Windows on Guard Cabin
+    this.placeGlbInstances(
+      resourceManager,
+      '/models/buildings/rollershutter_window_01.glb',
+      gateGroup,
+      [
+        { x: cabinX, y: 1.18, z: 1.54, rotY: 0, targetSize: [1.62, 1.0, 0.22] },
+        { x: cabinX + 1.34, y: 1.18, z: 0.2, rotY: Math.PI * 0.5, targetSize: [1.48, 1.0, 0.22] },
+      ],
+      castShadows,
+    );
 
     this.group.add(gateGroup);
 
@@ -1201,7 +1039,7 @@ export class SharmaTransportYard {
     const signPostGeo = new THREE.CylinderGeometry(0.07, 0.07, 3.9, 8);
     for (const sx of [-6.9, -4.7]) {
       const post = new THREE.Mesh(signPostGeo, darkSteelMat);
-      post.position.set(sx, y + 1.95, -14.2);
+      post.position.set(sx, surfaceY + 1.95, -14.2);
       post.castShadow = castShadows;
       this.group.add(post);
     }
@@ -1209,19 +1047,19 @@ export class SharmaTransportYard {
       new THREE.BoxGeometry(3.4, 1.65, 0.12),
       new THREE.MeshStandardMaterial({ map: dirSignTex, roughness: 0.4 }),
     );
-    dirBoard.position.set(-5.8, y + 3.25, -14.2);
+    dirBoard.position.set(-5.8, surfaceY + 3.25, -14.2);
     dirBoard.castShadow = castShadows;
     this.group.add(dirBoard);
 
     // ==================== 5. PRECAST COMPOUND WALL, CURBS & BOTANICAL LANDSCAPING ====================
-    addGroundAO(this.group, -19.2, 35.2, 30.0, 2.2, y + 0.014);
+    addGroundAO(this.group, -19.2, 35.2, 30.0, 2.2, surfaceY + 0.014);
     const southWall = new THREE.Mesh(new THREE.BoxGeometry(28.5, 1.7, 0.34), concreteMat);
-    southWall.position.set(-19.2, y + 0.85, 35.2);
+    southWall.position.set(-19.2, surfaceY + 0.85, 35.2);
     southWall.castShadow = castShadows;
     southWall.receiveShadow = true;
     this.group.add(southWall);
     const southCap = new THREE.Mesh(new THREE.BoxGeometry(28.7, 0.14, 0.48), concreteCapMat);
-    southCap.position.set(-19.2, y + 1.75, 35.2);
+    southCap.position.set(-19.2, surfaceY + 1.75, 35.2);
     this.group.add(southCap);
     this.staticColliders.push({
       tag: 'yard-south-wall',
@@ -1229,26 +1067,26 @@ export class SharmaTransportYard {
       halfExtents: [14.3, 0.9, 0.35],
     });
 
-    addGroundAO(this.group, -6.0, 20.5, 2.2, 30.5, y + 0.014);
+    addGroundAO(this.group, -6.0, 20.5, 2.2, 30.5, surfaceY + 0.014);
     const eastWall = new THREE.Mesh(new THREE.BoxGeometry(0.34, 1.6, 29.0), concreteMat);
-    eastWall.position.set(-6.0, y + 0.8, 20.5);
+    eastWall.position.set(-6.0, surfaceY + 0.8, 20.5);
     eastWall.castShadow = castShadows;
     eastWall.receiveShadow = true;
     this.group.add(eastWall);
     const eastCap = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.14, 29.2), concreteCapMat);
-    eastCap.position.set(-6.0, y + 1.66, 20.5);
+    eastCap.position.set(-6.0, surfaceY + 1.66, 20.5);
     this.group.add(eastCap);
 
     const wallPillarGeo = new THREE.BoxGeometry(0.56, 1.85, 0.56);
     const pillarCapGeo = new THREE.BoxGeometry(0.68, 0.12, 0.68);
     for (let pz = 6.5; pz <= 35.0; pz += 5.7) {
       const pil = new THREE.Mesh(wallPillarGeo, concreteCapMat);
-      pil.position.set(-6.0, y + 0.92, pz);
+      pil.position.set(-6.0, surfaceY + 0.92, pz);
       pil.castShadow = castShadows;
       pil.receiveShadow = true;
       this.group.add(pil);
       const pcap = new THREE.Mesh(pillarCapGeo, concreteCapMat);
-      pcap.position.set(-6.0, y + 1.9, pz);
+      pcap.position.set(-6.0, surfaceY + 1.9, pz);
       this.group.add(pcap);
     }
     this.staticColliders.push({
@@ -1258,88 +1096,68 @@ export class SharmaTransportYard {
     });
 
     const highwayCurb = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.24, 30.0), curbMat);
-    highwayCurb.position.set(-5.05, y + 0.12, 20.5);
+    highwayCurb.position.set(-5.05, surfaceY + 0.12, 20.5);
     highwayCurb.receiveShadow = true;
     this.group.add(highwayCurb);
 
-    // Concrete planter boxes flanking the orange gateway + terracotta pot beside office
-    const planterGeo = new THREE.BoxGeometry(1.3, 0.55, 1.3);
-    for (const px of [-2.0, -11.8]) {
-      const box = new THREE.Mesh(planterGeo, concreteCapMat);
-      box.position.set(px, y + 0.28, -6.2);
-      box.castShadow = castShadows;
-      box.receiveShadow = true;
-      this.group.add(box);
-    }
-    const pot = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.32, 0.22, 0.48, 12),
-      terracottaPotMat,
+    // REAL 3D CC0 GLB Architectural Planter Boxes flanking the orange gateway & office entrance
+    this.placeGlbInstances(
+      resourceManager,
+      '/models/buildings/planter_box_01.glb',
+      this.group,
+      [
+        { x: -2.0, y: surfaceY, z: -6.2, rotY: 0, targetSize: [1.35, 0.56, 1.35] },
+        { x: -11.8, y: surfaceY, z: -6.2, rotY: Math.PI * 0.5, targetSize: [1.35, 0.56, 1.35] },
+        { x: -24.5, y: surfaceY, z: 22.8, rotY: 0.4, targetSize: [0.85, 0.48, 0.85] },
+      ],
+      castShadows,
     );
-    pot.position.set(-24.5, y + 0.24, 22.8);
-    pot.castShadow = castShadows;
-    this.group.add(pot);
 
-    // Real CC0 3D Botanical Shrubs (replaces cartoonish primitive green balls!)
+    // REAL 3D CC0 GLB Botanical Shrubs (mix of Poly Haven shrub_02.glb + alpine_bush_01.glb)
     const hedgeGroup = new THREE.Group();
     hedgeGroup.name = 'SharmaYardHedgeShrubs';
     this.group.add(hedgeGroup);
 
-    const shrubPlacements: Array<{ x: number; y: number; z: number; targetHeight: number; rotY: number }> = [];
+    const shrub02Placements: GlbPlacement[] = [];
+    const alpineBushPlacements: GlbPlacement[] = [];
     let shrubIdx = 0;
     for (let sz = 7.6; sz <= 33.8; sz += 2.75) {
-      shrubPlacements.push({
+      const target = shrubIdx % 2 === 0 ? shrub02Placements : alpineBushPlacements;
+      target.push({
         x: -5.42,
-        y,
+        y: surfaceY,
         z: sz,
-        targetHeight: 0.78 + (shrubIdx % 3) * 0.12,
+        targetHeight: 0.86 + (shrubIdx % 3) * 0.14,
         rotY: shrubIdx * 1.37,
       });
       shrubIdx++;
     }
-    // Planter bushes flanking the orange gateway & potted bush by office
-    shrubPlacements.push(
-      { x: -2.0, y: y + 0.46, z: -6.2, targetHeight: 1.05, rotY: 0.5 },
-      { x: -11.8, y: y + 0.46, z: -6.2, targetHeight: 1.05, rotY: 2.1 },
-      { x: -24.5, y: y + 0.42, z: 22.8, targetHeight: 0.72, rotY: 1.1 },
+    // Dense showcase shrubs inside the three 3D planter boxes
+    shrub02Placements.push(
+      { x: -2.0, y: surfaceY + 0.52, z: -6.2, targetHeight: 1.25, rotY: 0.5 },
+      { x: -11.8, y: surfaceY + 0.52, z: -6.2, targetHeight: 1.25, rotY: 2.1 },
+      { x: -24.5, y: surfaceY + 0.48, z: 22.8, targetHeight: 1.15, rotY: 1.1 },
     );
 
-    if (resourceManager && typeof document !== 'undefined') {
-      void resourceManager
-        .loadGLTF('/models/environment/alpine_bush_01.glb')
-        .then((gltf) => {
-          if (this.disposed) return;
-          const template = gltf.scene;
-          const box = new THREE.Box3().setFromObject(template);
-          const size = new THREE.Vector3();
-          box.getSize(size);
-          const nativeHeight = Math.max(0.25, size.y);
-          const nativeMinY = box.min.y;
-
-          for (const p of shrubPlacements) {
-            const clone = template.clone(true);
-            const s = p.targetHeight / nativeHeight;
-            clone.scale.setScalar(s);
-            clone.position.set(p.x, p.y - nativeMinY * s, p.z);
-            clone.rotation.y = p.rotY;
-            clone.traverse((child) => {
-              if ((child as THREE.Mesh).isMesh) {
-                const m = child as THREE.Mesh;
-                m.castShadow = castShadows;
-                m.receiveShadow = true;
-              }
-            });
-            hedgeGroup.add(clone);
-          }
-        })
-        .catch(() => {
-          // Graceful no-op if GLB fails to fetch
-        });
-    }
+    this.placeGlbInstances(
+      resourceManager,
+      '/models/vegetation/shrub_02.glb',
+      hedgeGroup,
+      shrub02Placements,
+      castShadows,
+    );
+    this.placeGlbInstances(
+      resourceManager,
+      '/models/environment/alpine_bush_01.glb',
+      hedgeGroup,
+      alpineBushPlacements,
+      castShadows,
+    );
 
     // ==================== 6. NEARBY ROADSIDE DHABA ACROSS HIGHWAY ====================
     const dhabaGroup = new THREE.Group();
     dhabaGroup.name = 'RoadsidePunjabiDhaba';
-    dhabaGroup.position.set(13.5, y, -8.5);
+    dhabaGroup.position.set(13.5, surfaceY, -8.5);
     addGroundAO(dhabaGroup, 0, 0, 10.0, 9.2);
 
     const dhabaBody = new THREE.Mesh(new THREE.BoxGeometry(6.8, 3.2, 6.2), plasterCreamMat);
@@ -1404,7 +1222,7 @@ export class SharmaTransportYard {
       this.nightEmissiveMats[i]!.emissiveIntensity = emissive;
     }
     if (this.interiorLight) {
-      this.interiorLight.intensity = 14 + nightClamped * 16;
+      this.interiorLight.intensity = 16 + nightClamped * 16;
     }
 
     if (cameraPos.distanceToSquared(this.lastCamPos) < 400) return;
