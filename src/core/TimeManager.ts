@@ -107,6 +107,23 @@ export class TimeManager {
     return this.currentFps;
   }
 
+  public getOnePercentLowFps(): number {
+    if (this.filledSamples === 0) return this.currentFps;
+    let maxMs = 0;
+    let secondMaxMs = 0;
+    for (let i = 0; i < this.filledSamples; i++) {
+      const ms = this.frameSamplesMs[i] ?? 0;
+      if (ms > maxMs) {
+        secondMaxMs = maxMs;
+        maxMs = ms;
+      } else if (ms > secondMaxMs) {
+        secondMaxMs = ms;
+      }
+    }
+    const p99Ms = this.filledSamples >= 20 ? (maxMs + secondMaxMs) * 0.5 : maxMs;
+    return p99Ms > 0 ? Math.min(240, 1000 / p99Ms) : this.currentFps;
+  }
+
   public getFrameTimeMs(): number {
     return this.currentFrameTimeMs;
   }

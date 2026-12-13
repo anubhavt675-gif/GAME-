@@ -59,32 +59,32 @@ const DISTANT_FRAG_SHADER = /* glsl */ `
     float backScatter = max(dot(microNorm, -sunDir), 0.0) * 0.24;
     float slope = 1.0 - clamp(n.y, 0.0, 1.0);
 
-    vec3 forestSlate = vec3(0.20, 0.27, 0.19) * (0.86 + 0.28 * cragDetail);
-    vec3 rockGrey = vec3(0.39, 0.42, 0.46) * (0.82 + 0.34 * cragDetail);
-    vec3 snowWhite = vec3(0.92, 0.95, 0.99);
+    vec3 forestSlate = vec3(0.18, 0.29, 0.16) * (0.86 + 0.28 * cragDetail);
+    vec3 rockGrey = vec3(0.41, 0.43, 0.47) * (0.82 + 0.34 * cragDetail);
+    vec3 snowWhite = vec3(0.95, 0.97, 1.0);
 
-    float rockBlend = smoothstep(0.10, 0.30, slope) + smoothstep(230.0, 510.0, vWorldPos.y + cragDetail * 45.0) * 0.68;
+    float rockBlend = smoothstep(0.10, 0.28, slope) + smoothstep(220.0, 490.0, vWorldPos.y + cragDetail * 45.0) * 0.68;
     vec3 baseCol = mix(forestSlate, rockGrey, clamp(rockBlend, 0.0, 1.0));
 
-    // Alpine snow couloirs on high Himalayan ridges above ~460m (+ dynamic snowfall lower boundary)
-    float snowThresh = mix(455.0, 48.0, clamp(uWeatherSnow, 0.0, 1.0));
-    float snowBlend = smoothstep(snowThresh, snowThresh + 190.0, vWorldPos.y + (cragDetail - 0.5) * 65.0) * (1.0 - smoothstep(0.32, 0.58, slope));
-    baseCol = mix(baseCol, snowWhite * mix(vec3(0.45, 0.52, 0.65), vec3(1.0), uDaylightFactor), clamp(snowBlend, 0.0, 1.0));
+    // Crisp snow-capped Himalayan peaks above ~420m (+ dynamic snowfall lower boundary)
+    float snowThresh = mix(415.0, 48.0, clamp(uWeatherSnow, 0.0, 1.0));
+    float snowBlend = smoothstep(snowThresh, snowThresh + 155.0, vWorldPos.y + (cragDetail - 0.5) * 60.0) * (1.0 - smoothstep(0.35, 0.62, slope));
+    baseCol = mix(baseCol, snowWhite * mix(vec3(0.48, 0.56, 0.70), vec3(1.0), uDaylightFactor), clamp(snowBlend, 0.0, 1.0));
 
-    vec3 skyBounce = mix(vec3(0.42, 0.53, 0.68), vec3(0.58, 0.69, 0.82), clamp(microNorm.y * 0.5 + 0.5, 0.0, 1.0)) * (0.24 + 0.76 * uDaylightFactor);
-    vec3 lit = baseCol * (skyBounce * (0.72 + backScatter) + uLightTint * ndotl * 0.94);
+    vec3 skyBounce = mix(vec3(0.40, 0.55, 0.74), vec3(0.60, 0.74, 0.88), clamp(microNorm.y * 0.5 + 0.5, 0.0, 1.0)) * (0.24 + 0.76 * uDaylightFactor);
+    vec3 lit = baseCol * (skyBounce * (0.70 + backScatter) + uLightTint * ndotl * 1.02);
 
     vec3 viewDir = normalize(vWorldPos - cameraPosition);
     float mieDot = max(dot(viewDir, sunDir), 0.0);
     float mieGlow = pow(mieDot, 6.0) * 0.24 * uDaylightFactor;
 
     float dist = length(cameraPosition - vWorldPos);
-    float valleyMist = (1.0 - smoothstep(65.0, 310.0, vWorldPos.y)) * 0.48;
-    float hazeNear = smoothstep(1050.0, 3900.0, dist);
+    float valleyMist = (1.0 - smoothstep(70.0, 290.0, vWorldPos.y)) * (0.38 + 0.22 * cragDetail);
+    float hazeNear = smoothstep(980.0, 3800.0, dist);
     float hazeFar = smoothstep(3500.0, 7200.0, dist);
 
-    vec3 outCol = mix(lit, uHazeBlueColor + vec3(0.16, 0.12, 0.06) * mieGlow, clamp(hazeNear * 0.65 + valleyMist * hazeNear, 0.0, 0.92));
-    outCol = mix(outCol, uHorizonColor + vec3(0.08, 0.05, 0.02) * mieGlow, hazeFar * 0.95);
+    vec3 outCol = mix(lit, uHazeBlueColor + vec3(0.14, 0.12, 0.08) * mieGlow, clamp(hazeNear * 0.58 + valleyMist * hazeNear * 0.85, 0.0, 0.88));
+    outCol = mix(outCol, uHorizonColor + vec3(0.08, 0.05, 0.02) * mieGlow, hazeFar * 0.92);
 
     gl_FragColor = vec4(outCol, 1.0);
   }

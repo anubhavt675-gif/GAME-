@@ -1,4 +1,5 @@
 import { memo } from 'react';
+import { GRAPHICS_TIER_SPECS } from '@optimization/QualityManager';
 import type { EngineTelemetry } from '@/types/engine';
 
 interface PerformanceDebugPanelProps {
@@ -12,15 +13,18 @@ export const PerformanceDebugPanel = memo(function PerformanceDebugPanel({
 }: PerformanceDebugPanelProps) {
   const fpsColor =
     telemetry.fps >= 50 ? '#4ade80' : telemetry.fps >= 30 ? '#facc15' : '#f87171';
-  const presetDisplay = telemetry.autoQuality
-    ? `AUTO (${telemetry.qualityPreset})`
-    : telemetry.qualityPreset;
+  const tierShort = GRAPHICS_TIER_SPECS[telemetry.graphicsTier]?.shortLabel ?? telemetry.qualityPreset;
+  const presetDisplay = telemetry.autoQuality ? `AUTO · ${tierShort}` : tierShort;
   const resDisplay =
     telemetry.renderWidth && telemetry.renderHeight
       ? `${telemetry.renderWidth}×${telemetry.renderHeight} (${Math.round(telemetry.renderScale * 100)}%)`
       : `${Math.round(telemetry.renderScale * 100)}%`;
   const memDisplay =
     typeof telemetry.memoryUsedMb === 'number' ? `${telemetry.memoryUsedMb.toFixed(1)} MB` : 'N/A';
+  const gpuShort =
+    telemetry.gpuRendererName.length > 28
+      ? `${telemetry.gpuRendererName.slice(0, 26)}…`
+      : telemetry.gpuRendererName;
 
   return (
     <aside
@@ -37,16 +41,29 @@ export const PerformanceDebugPanel = memo(function PerformanceDebugPanel({
 
       <div className="perf-debug-grid">
         <div className="perf-debug-row">
-          <span>Current FPS</span>
+          <span>Real-time FPS</span>
           <strong style={{ color: fpsColor }}>{telemetry.fps} FPS</strong>
         </div>
         <div className="perf-debug-row">
-          <span>Average FPS</span>
-          <strong>{telemetry.avgFps} FPS</strong>
+          <span>Average / 1% Low</span>
+          <strong>
+            {telemetry.avgFps} / {telemetry.onePercentLowFps} FPS
+          </strong>
         </div>
         <div className="perf-debug-row">
           <span>Frame Time</span>
           <strong>{telemetry.frameTimeMs.toFixed(1)} ms</strong>
+        </div>
+        <div className="perf-debug-row">
+          <span>Renderer API</span>
+          <strong>
+            {telemetry.rendererType}
+            {telemetry.webgpuSupported ? ' (WebGPU ready)' : ''}
+          </strong>
+        </div>
+        <div className="perf-debug-row" title={telemetry.gpuRendererName}>
+          <span>Active GPU</span>
+          <strong>{gpuShort}</strong>
         </div>
         <div className="perf-debug-row">
           <span>Graphics Preset</span>
@@ -61,13 +78,19 @@ export const PerformanceDebugPanel = memo(function PerformanceDebugPanel({
           <strong>{telemetry.drawCalls}</strong>
         </div>
         <div className="perf-debug-row">
-          <span>Rendered Triangles</span>
+          <span>Triangles</span>
           <strong>{telemetry.triangles.toLocaleString()}</strong>
         </div>
         <div className="perf-debug-row">
-          <span>Loaded World Chunks</span>
+          <span>Active World Chunks</span>
           <strong>
             {telemetry.loadedChunks} ({telemetry.activeColliders} col)
+          </strong>
+        </div>
+        <div className="perf-debug-row">
+          <span>Loaded Textures / Geo</span>
+          <strong>
+            {telemetry.loadedTextures} tex · {telemetry.loadedGeometries} geo
           </strong>
         </div>
         <div className="perf-debug-row">
@@ -85,7 +108,7 @@ export const PerformanceDebugPanel = memo(function PerformanceDebugPanel({
         <span>TER {telemetry.terrainMs.toFixed(1)}ms</span>
         <span>RD {telemetry.roadMs.toFixed(1)}ms</span>
         <span>VEG {telemetry.vegetationMs.toFixed(1)}ms</span>
-        <span>GPU {telemetry.renderMs.toFixed(1)}ms</span>
+        <span>RENDER {telemetry.renderMs.toFixed(1)}ms</span>
       </div>
     </aside>
   );

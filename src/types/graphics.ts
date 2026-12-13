@@ -1,5 +1,7 @@
 export type QualityPreset = 'LOW' | 'MEDIUM' | 'HIGH' | 'ULTRA';
 
+export type GraphicsTier = 'ULTRA_PERFORMANCE' | 'PERFORMANCE' | 'BALANCED' | 'HIGH' | 'ULTRA';
+
 export type ShadowQuality = 'off' | 'low' | 'medium' | 'high';
 
 export type HardwareTier = 'low' | 'medium' | 'high' | 'ultra';
@@ -21,6 +23,7 @@ export interface QualityProfile {
 
 export interface HardwareCapabilities {
   webgl2Supported: boolean;
+  webgpuSupported: boolean;
   wasmSupported: boolean;
   workerSupported: boolean;
   rendererName: string;
@@ -30,6 +33,8 @@ export interface HardwareCapabilities {
   deviceMemoryGb: number | null;
   isMobile: boolean;
   isIntegratedGpu: boolean;
+  isIntelArc: boolean;
   tier: HardwareTier;
   recommendedPreset: QualityPreset;
+  recommendedTier: GraphicsTier;
 }

@@ -411,6 +411,87 @@ export function buildIndianRoadsideProps(
     });
   }
 
+  // ============================================================================
+  // 6. INSTANCED RED-WHITE REFLECTIVE DELINEATOR POSTS & ROADSIDE STONES (2 draw calls total)
+  // ============================================================================
+  const delinGroup = new THREE.Group();
+  delinGroup.name = 'IndianReflectiveDelineators';
+  const postMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.55, metalness: 0.06 }),
+  );
+  const redBandMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xdc2626,
+      emissive: 0x991b1b,
+      emissiveIntensity: 0.45,
+      roughness: 0.3,
+    }),
+  );
+  const stoneMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x7a766d, roughness: 0.92, metalness: 0.02 }),
+  );
+
+  const postPositions: Array<[number, number, number]> = [];
+  const stonePositions: Array<[number, number, number, number]> = [];
+  const postLat = roadHalfW + DEFAULT_ROAD_CONFIG.shoulderWidth + 0.65;
+
+  for (let d = 40; d < Math.min(totalRouteM - 60, 2600); d += 55) {
+    const s = roadSampler.getSampleAt(d);
+    if (s.isHairpin) continue;
+    const px = s.x + s.rx * postLat;
+    const pz = s.z + s.rz * postLat;
+    const py = terrainSampler.getHeightAt(px, pz);
+    postPositions.push([px, py, pz]);
+
+    // Scattered natural roadside stones on opposite shoulder
+    const stX = s.x - s.rx * (postLat + 0.55 + ((d * 13) % 10) * 0.14);
+    const stZ = s.z - s.rz * (postLat + 0.55 + ((d * 13) % 10) * 0.14);
+    const stY = terrainSampler.getHeightAt(stX, stZ);
+    stonePositions.push([stX, stY + 0.08, stZ, 0.24 + ((d * 7) % 5) * 0.07]);
+  }
+
+  const dummy = new THREE.Object3D();
+  if (postPositions.length > 0) {
+    const delinPostGeo = trackGeo(new THREE.CylinderGeometry(0.06, 0.07, 0.95, 8));
+    const delinBandGeo = trackGeo(new THREE.CylinderGeometry(0.064, 0.064, 0.18, 8));
+    const postInst = new THREE.InstancedMesh(delinPostGeo, postMat, postPositions.length);
+    const bandInst = new THREE.InstancedMesh(delinBandGeo, redBandMat, postPositions.length);
+    postPositions.forEach(([px, py, pz], idx) => {
+      dummy.position.set(px, py + 0.42, pz);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      postInst.setMatrixAt(idx, dummy.matrix);
+      dummy.position.set(px, py + 0.72, pz);
+      dummy.updateMatrix();
+      bandInst.setMatrixAt(idx, dummy.matrix);
+    });
+    postInst.instanceMatrix.needsUpdate = true;
+    bandInst.instanceMatrix.needsUpdate = true;
+    delinGroup.add(postInst, bandInst);
+  }
+
+  if (stonePositions.length > 0) {
+    const stoneGeo = trackGeo(new THREE.DodecahedronGeometry(1.0, 0));
+    const stoneInst = new THREE.InstancedMesh(stoneGeo, stoneMat, stonePositions.length);
+    stonePositions.forEach(([sx, sy, sz, sc], idx) => {
+      dummy.position.set(sx, sy, sz);
+      dummy.rotation.set(idx * 0.7, idx * 1.3, idx * 0.4);
+      dummy.scale.set(sc * 1.25, sc * 0.65, sc);
+      dummy.updateMatrix();
+      stoneInst.setMatrixAt(idx, dummy.matrix);
+    });
+    stoneInst.instanceMatrix.needsUpdate = true;
+    delinGroup.add(stoneInst);
+  }
+
+  structures.push({
+    id: 'indian-roadside-delineators',
+    root: delinGroup,
+    center: new THREE.Vector3(0, 80, -300),
+    maxVisDistM: 2800,
+  });
+
   return {
     structures,
     exclusionZones,

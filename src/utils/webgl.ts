@@ -1,4 +1,9 @@
-import type { HardwareCapabilities, HardwareTier, QualityPreset } from '@/types/graphics';
+import type {
+  GraphicsTier,
+  HardwareCapabilities,
+  HardwareTier,
+  QualityPreset,
+} from '@/types/graphics';
 
 export function detectWebGL2Support(): boolean {
   if (typeof document === 'undefined') {
@@ -19,10 +24,12 @@ export function detectHardwareCapabilities(): HardwareCapabilities {
   const wasmSupported =
     typeof WebAssembly === 'object' && typeof WebAssembly.instantiate === 'function';
   const workerSupported = typeof Worker !== 'undefined';
+  const webgpuSupported = typeof navigator !== 'undefined' && 'gpu' in navigator;
 
   if (typeof document === 'undefined' || typeof navigator === 'undefined') {
     return {
       webgl2Supported: false,
+      webgpuSupported,
       wasmSupported,
       workerSupported,
       rendererName: 'Headless',
@@ -32,8 +39,10 @@ export function detectHardwareCapabilities(): HardwareCapabilities {
       deviceMemoryGb: null,
       isMobile: false,
       isIntegratedGpu: false,
+      isIntelArc: false,
       tier: 'medium',
       recommendedPreset: 'MEDIUM',
+      recommendedTier: 'BALANCED',
     };
   }
 
@@ -75,8 +84,11 @@ export function detectHardwareCapabilities(): HardwareCapabilities {
     lowerRenderer.includes('swiftshader') ||
     lowerRenderer.includes('llvmpipe') ||
     lowerRenderer.includes('software');
+  const isIntelArc =
+    /\bintel\b.*\barc\b|arc\s*\(tm\)|arc\s+graphics|intel\(r\)\s+arc/i.test(rendererName);
   const isIntegratedGpu =
     isSoftwareRenderer ||
+    isIntelArc ||
     lowerRenderer.includes('intel') ||
     lowerRenderer.includes('uhd') ||
     lowerRenderer.includes('iris') ||
@@ -89,29 +101,42 @@ export function detectHardwareCapabilities(): HardwareCapabilities {
 
   let tier: HardwareTier;
   let recommendedPreset: QualityPreset;
+  let recommendedTier: GraphicsTier;
 
   if (isSoftwareRenderer || (isMobile && (deviceMemoryGb ?? 4) <= 3)) {
     tier = 'low';
     recommendedPreset = 'LOW';
+    recommendedTier = 'ULTRA_PERFORMANCE';
   } else if (isDiscreteHighEnd && !isMobile && hardwareConcurrency >= 8 && maxTextureSize >= 8192) {
     tier = 'ultra';
     recommendedPreset = 'HIGH';
+    recommendedTier = 'HIGH';
+  } else if (isIntelArc && !isMobile) {
+    // Intel Arc Integrated Graphics (DX12 FL 12.2 / hardware-accelerated Chrome):
+    // Target crisp 1080p High with 1024 shadows & dynamic 65-100% scaling
+    tier = 'high';
+    recommendedPreset = 'HIGH';
+    recommendedTier = 'HIGH';
   } else if (!isIntegratedGpu && !isMobile && hardwareConcurrency >= 6 && maxTextureSize >= 8192) {
     tier = 'high';
     recommendedPreset = 'HIGH';
+    recommendedTier = 'HIGH';
   } else if (
     isMobile ||
     (isIntegratedGpu && (hardwareConcurrency <= 4 || (deviceMemoryGb ?? 8) <= 4))
   ) {
     tier = 'low';
     recommendedPreset = 'LOW';
+    recommendedTier = 'PERFORMANCE';
   } else {
     tier = 'medium';
     recommendedPreset = 'MEDIUM';
+    recommendedTier = 'BALANCED';
   }
 
   return {
     webgl2Supported,
+    webgpuSupported,
     wasmSupported,
     workerSupported,
     rendererName,
@@ -121,7 +146,9 @@ export function detectHardwareCapabilities(): HardwareCapabilities {
     deviceMemoryGb,
     isMobile,
     isIntegratedGpu,
+    isIntelArc,
     tier,
     recommendedPreset,
+    recommendedTier,
   };
 }

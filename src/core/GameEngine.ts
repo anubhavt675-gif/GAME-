@@ -45,7 +45,7 @@ import type {
   InitStage,
   LoadingProgress,
 } from '@/types/engine';
-import type { QualityPreset } from '@/types/graphics';
+import type { GraphicsTier, QualityPreset } from '@/types/graphics';
 import type { KeyBindings, TouchControlKey } from '@/types/input';
 import { CollisionGroup } from '@/types/physics';
 import { DEFAULT_MIRROR_SETTINGS, type MirrorSettings } from '@vehicles/interior/MirrorSystem';
@@ -99,6 +99,7 @@ export interface RouteMinimapData {
 export interface GameEngineInitOptions {
   canvas: HTMLCanvasElement;
   initialQualityPreset: QualityPreset;
+  initialGraphicsTier?: GraphicsTier;
   autoQuality: boolean;
   manualQualityOverride: boolean;
   audioSettings: AudioSettings;
@@ -245,6 +246,9 @@ export class GameEngine {
       options.autoQuality,
       options.manualQualityOverride,
     );
+    if (options.initialGraphicsTier && options.manualQualityOverride) {
+      this.qualityManager.setTier(options.initialGraphicsTier, true);
+    }
     this.performanceManager = new PerformanceManager(this.qualityManager);
     this.inputManager = new InputManager(this.eventBus, options.keyBindings);
     this.physicsWorld = new PhysicsWorld(this.eventBus);
@@ -271,14 +275,22 @@ export class GameEngine {
     );
     this.storyEventManager = new StoryEventManager(this.eventBus);
     this.storyEventManager.setChapter(options.initialChapter ?? 1);
+    const hwCaps = this.qualityManager.getCapabilities();
     this.telemetrySnapshot = {
       fps: 60,
       avgFps: 60,
+      onePercentLowFps: 60,
       frameTimeMs: 16.67,
       speedKmh: 0,
       qualityPreset: profile.preset,
+      graphicsTier: this.qualityManager.getTier(),
       autoQuality: options.autoQuality,
       renderScale: profile.renderScale,
+      rendererType: 'WebGL 2',
+      gpuRendererName: hwCaps.rendererName,
+      webgpuSupported: hwCaps.webgpuSupported,
+      loadedTextures: 0,
+      loadedGeometries: 0,
       physicsStatus: 'uninitialized',
       physicsStepHz: Math.round(1 / TimeManager.FIXED_TIMESTEP),
       cameraMode: this.cameraSettings.defaultMode ?? 'chase',
@@ -1560,8 +1572,19 @@ export class GameEngine {
     this.pushTelemetry(this.gameLoop?.getFps() ?? 60, this.gameLoop?.getFrameTimeMs() ?? 16.67);
   }
 
+  public setGraphicsTier(tier: GraphicsTier, manual = true): void {
+    this.qualityManager.setTier(tier, manual);
+    this.performanceManager.syncFromProfile();
+    this.applyCurrentQuality(manual);
+    this.pushTelemetry(this.gameLoop?.getFps() ?? 60, this.gameLoop?.getFrameTimeMs() ?? 16.67);
+  }
+
   public setAutoQuality(enabled: boolean): void {
     this.qualityManager.setAutoAdaptive(enabled);
+    if (enabled) {
+      this.performanceManager.syncFromProfile();
+      this.applyCurrentQuality(false);
+    }
   }
 
   public setPhysicsDebug(enabled: boolean): void {
@@ -1675,9 +1698,13 @@ export class GameEngine {
 
     this.telemetrySnapshot.fps = Math.round(fps);
     this.telemetrySnapshot.avgFps = this.performanceManager.getAverageFps();
+    this.telemetrySnapshot.onePercentLowFps = Math.round(
+      this.gameLoop?.getOnePercentLowFps() ?? fps,
+    );
     this.telemetrySnapshot.frameTimeMs = Number(frameTimeMs.toFixed(1));
     this.telemetrySnapshot.speedKmh = Math.round(this.vehicleManager.getSpeedKmh());
     this.telemetrySnapshot.qualityPreset = profile.preset;
+    this.telemetrySnapshot.graphicsTier = this.qualityManager.getTier();
     this.telemetrySnapshot.autoQuality = this.performanceManager.isAutoAdaptive();
     this.telemetrySnapshot.renderScale = this.performanceManager.getEffectiveRenderScale();
     this.telemetrySnapshot.physicsStatus = this.physicsWorld.getStatus();
@@ -1726,6 +1753,13 @@ export class GameEngine {
       const dpr = this.renderer.webgl.getPixelRatio();
       this.telemetrySnapshot.renderWidth = Math.round(sz.width * dpr);
       this.telemetrySnapshot.renderHeight = Math.round(sz.height * dpr);
+      const mem = this.renderer.getMemoryStats();
+      this.telemetrySnapshot.loadedTextures = mem.textures;
+      this.telemetrySnapshot.loadedGeometries = mem.geometries;
+      const rInfo = this.renderer.getRendererInfo();
+      this.telemetrySnapshot.rendererType = rInfo.api;
+      this.telemetrySnapshot.gpuRendererName = rInfo.gpuName;
+      this.telemetrySnapshot.webgpuSupported = rInfo.webgpuSupported;
     }
     if (this.sceneManager && this.perfDebugEnabled) {
       let objCount = 0;

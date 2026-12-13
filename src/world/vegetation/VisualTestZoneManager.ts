@@ -265,6 +265,20 @@ export class VisualTestZoneManager {
 
     if (cameraPos.distanceToSquared(this.lastLodCamPos) > 900) {
       this.rebuildTreeLOD(cameraPos);
+      // Render detailed grass chunks only near the player vehicle (<= 165m) to save fill-rate
+      for (const entry of this.staticMeshes) {
+        if (entry.category !== 'grass') continue;
+        for (const m of entry.meshes) {
+          if (m.count <= 0) {
+            m.visible = false;
+            continue;
+          }
+          if (m.boundingSphere) {
+            const d = cameraPos.distanceTo(m.boundingSphere.center) - m.boundingSphere.radius;
+            m.visible = d <= 165;
+          }
+        }
+      }
     }
   }
 

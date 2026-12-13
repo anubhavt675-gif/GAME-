@@ -1,9 +1,9 @@
 import { getSharedAudioManager } from '@audio/AudioManager';
 import { TRAFFIC_DENSITY_ORDER } from '@gameplay/traffic/TrafficConfig';
-import { QUALITY_PROFILES } from '@optimization/QualityManager';
+import { GRAPHICS_TIER_ORDER, GRAPHICS_TIER_SPECS } from '@optimization/QualityManager';
 import { CARGO_PRESETS, type CargoPresetId } from '@physics/vehicle/VehiclePhysicsConfig';
 import { useGameStore } from '@stores/useGameStore';
-import type { QualityPreset } from '@/types/graphics';
+import type { GraphicsTier } from '@/types/graphics';
 import type { MirrorQualitySetting } from '@vehicles/interior/MirrorSystem';
 import { TIME_OF_DAY_PRESETS, TIME_SPEED_MULTIPLIERS } from '@world/time/TimeOfDayConfig';
 import { formatHour24 } from '@world/time/DayNightCycle';
@@ -17,7 +17,7 @@ interface SettingsModalProps {
 const CARGO_ORDER: CargoPresetId[] = ['empty', 'light', 'medium', 'heavy'];
 
 export function SettingsModal({ onClose }: SettingsModalProps) {
-  const qualityPreset = useGameStore((s) => s.qualityPreset);
+  const graphicsTier = useGameStore((s) => s.graphicsTier);
   const autoQuality = useGameStore((s) => s.autoQuality);
   const audio = useGameStore((s) => s.audio);
   const showPhysicsDebug = useGameStore((s) => s.showPhysicsDebug);
@@ -34,7 +34,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
   const weatherPreferences = useGameStore((s) => s.weatherPreferences);
   const trafficSettings = useGameStore((s) => s.trafficSettings);
 
-  const setQualityPreset = useGameStore((s) => s.setQualityPreset);
+  const setGraphicsTier = useGameStore((s) => s.setGraphicsTier);
   const setAutoQuality = useGameStore((s) => s.setAutoQuality);
   const setAudioSettings = useGameStore((s) => s.setAudioSettings);
   const setShowPhysicsDebug = useGameStore((s) => s.setShowPhysicsDebug);
@@ -51,16 +51,13 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
   const setWeatherPreferences = useGameStore((s) => s.setWeatherPreferences);
   const setTrafficSettings = useGameStore((s) => s.setTrafficSettings);
 
-  const handleSelectPreset = (preset: QualityPreset): void => {
-    setAutoQuality(false);
-    setQualityPreset(preset, true);
+  const handleSelectTier = (tier: GraphicsTier): void => {
+    setGraphicsTier(tier, true);
   };
 
   const handleSelectAuto = (): void => {
     setAutoQuality(true);
   };
-
-  const primaryPresets: readonly QualityPreset[] = ['LOW', 'MEDIUM', 'HIGH'];
 
   return (
     <div className="overlay-backdrop" role="dialog" aria-modal="true" aria-label="Settings">
@@ -76,10 +73,12 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
           <div className="form-label-row">
             <span>Graphics Quality Preset</span>
             <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
-              {autoQuality ? `AUTO · ${qualityPreset}` : QUALITY_PROFILES[qualityPreset].label}
+              {autoQuality
+                ? `AUTO (Intel Arc) · ${GRAPHICS_TIER_SPECS[graphicsTier].shortLabel}`
+                : GRAPHICS_TIER_SPECS[graphicsTier].label}
             </span>
           </div>
-          <div className="preset-grid">
+          <div className="preset-grid" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
             <button
               type="button"
               className={`preset-btn ${autoQuality ? 'preset-btn--active' : ''}`}
@@ -87,14 +86,14 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
             >
               AUTO
             </button>
-            {primaryPresets.map((preset) => (
+            {GRAPHICS_TIER_ORDER.map((tier) => (
               <button
-                key={preset}
+                key={tier}
                 type="button"
-                className={`preset-btn ${!autoQuality && qualityPreset === preset ? 'preset-btn--active' : ''}`}
-                onClick={() => handleSelectPreset(preset)}
+                className={`preset-btn ${!autoQuality && graphicsTier === tier ? 'preset-btn--active' : ''}`}
+                onClick={() => handleSelectTier(tier)}
               >
-                {preset}
+                {GRAPHICS_TIER_SPECS[tier].shortLabel}
               </button>
             ))}
           </div>

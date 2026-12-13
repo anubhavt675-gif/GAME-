@@ -1,13 +1,14 @@
 import { getSharedAudioManager } from '@audio/AudioManager';
-import type { QualityPreset } from '@/types/graphics';
+import { GRAPHICS_TIER_ORDER, GRAPHICS_TIER_SPECS } from '@optimization/QualityManager';
+import type { GraphicsTier } from '@/types/graphics';
 
 interface PauseMenuProps {
-  qualityPreset: QualityPreset;
+  graphicsTier: GraphicsTier;
   autoQuality: boolean;
   showPhysicsDebug: boolean;
   onResume: () => void;
   onResetVehicle: () => void;
-  onSelectQuality: (preset: QualityPreset) => void;
+  onSelectTier: (tier: GraphicsTier) => void;
   onSelectAutoQuality: () => void;
   onTogglePhysicsDebug: () => void;
   onOpenSettings: () => void;
@@ -15,15 +16,13 @@ interface PauseMenuProps {
   onReturnToMenu: () => void;
 }
 
-const PAUSE_PRESETS: readonly QualityPreset[] = ['LOW', 'MEDIUM', 'HIGH'];
-
 export function PauseMenu({
-  qualityPreset,
+  graphicsTier,
   autoQuality,
   showPhysicsDebug,
   onResume,
   onResetVehicle,
-  onSelectQuality,
+  onSelectTier,
   onSelectAutoQuality,
   onTogglePhysicsDebug,
   onOpenSettings,
@@ -47,10 +46,12 @@ export function PauseMenu({
           <div className="form-label-row">
             <span>Graphics Quality Preset</span>
             <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
-              {autoQuality ? `AUTO · ${qualityPreset}` : qualityPreset}
+              {autoQuality
+                ? `AUTO · ${GRAPHICS_TIER_SPECS[graphicsTier].shortLabel}`
+                : GRAPHICS_TIER_SPECS[graphicsTier].shortLabel}
             </span>
           </div>
-          <div className="preset-grid">
+          <div className="preset-grid" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
             <button
               type="button"
               className={`preset-btn ${autoQuality ? 'preset-btn--active' : ''}`}
@@ -58,14 +59,14 @@ export function PauseMenu({
             >
               AUTO
             </button>
-            {PAUSE_PRESETS.map((preset) => (
+            {GRAPHICS_TIER_ORDER.map((tier) => (
               <button
-                key={preset}
+                key={tier}
                 type="button"
-                className={`preset-btn ${!autoQuality && qualityPreset === preset ? 'preset-btn--active' : ''}`}
-                onClick={() => onSelectQuality(preset)}
+                className={`preset-btn ${!autoQuality && graphicsTier === tier ? 'preset-btn--active' : ''}`}
+                onClick={() => onSelectTier(tier)}
               >
-                {preset}
+                {GRAPHICS_TIER_SPECS[tier].shortLabel}
               </button>
             ))}
           </div>

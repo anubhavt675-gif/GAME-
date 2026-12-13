@@ -14,7 +14,8 @@ import {
 } from '@physics/vehicle/VehiclePhysicsConfig';
 import { type CameraSettings, DEFAULT_CAMERA_SETTINGS } from '@rendering/cameras/CameraConfig';
 import type { AudioSettings, EngineError, GameStatus } from '@/types/engine';
-import type { QualityPreset } from '@/types/graphics';
+import type { GraphicsTier, QualityPreset } from '@/types/graphics';
+import { GRAPHICS_TIER_SPECS, presetToDefaultTier } from '@optimization/QualityManager';
 import type { KeyBindings, TouchSteeringStyle } from '@/types/input';
 import { detectHardwareCapabilities } from '@utils/webgl';
 import { DEFAULT_MIRROR_SETTINGS, type MirrorSettings } from '@vehicles/interior/MirrorSystem';
@@ -44,6 +45,7 @@ interface GameStoreState {
 
   // Persisted player preferences
   qualityPreset: QualityPreset;
+  graphicsTier: GraphicsTier;
   manualQualityOverride: boolean;
   autoQuality: boolean;
   audio: AudioSettings;
@@ -72,6 +74,7 @@ interface GameStoreState {
   setContextLost: (lost: boolean) => void;
   setActiveModal: (modal: ActiveModal) => void;
   setQualityPreset: (preset: QualityPreset, manual?: boolean) => void;
+  setGraphicsTier: (tier: GraphicsTier, manual?: boolean) => void;
   setAutoQuality: (enabled: boolean) => void;
   setAudioSettings: (patch: Partial<AudioSettings>) => void;
   setKeyBindings: (bindings: KeyBindings) => void;
@@ -110,6 +113,7 @@ export const useGameStore = create<GameStoreState>()(
       missionState: null,
 
       qualityPreset: initialCapabilities.recommendedPreset,
+      graphicsTier: initialCapabilities.recommendedTier,
       manualQualityOverride: false,
       autoQuality: true,
       audio: { ...DEFAULT_AUDIO_SETTINGS },
@@ -180,6 +184,15 @@ export const useGameStore = create<GameStoreState>()(
       setQualityPreset: (qualityPreset, manual = true) =>
         set({
           qualityPreset,
+          graphicsTier: presetToDefaultTier(qualityPreset),
+          manualQualityOverride: manual,
+        }),
+
+      setGraphicsTier: (graphicsTier, manual = true) =>
+        set({
+          graphicsTier,
+          qualityPreset: GRAPHICS_TIER_SPECS[graphicsTier].basePreset,
+          autoQuality: !manual,
           manualQualityOverride: manual,
         }),
 
@@ -187,6 +200,12 @@ export const useGameStore = create<GameStoreState>()(
         set((state) => ({
           autoQuality,
           manualQualityOverride: autoQuality ? false : state.manualQualityOverride,
+          ...(autoQuality
+            ? {
+                qualityPreset: initialCapabilities.recommendedPreset,
+                graphicsTier: initialCapabilities.recommendedTier,
+              }
+            : {}),
         })),
 
       setAudioSettings: (patch) =>
@@ -259,6 +278,7 @@ export const useGameStore = create<GameStoreState>()(
       name: 'hts3d-preferences-v1',
       partialize: (state) => ({
         qualityPreset: state.qualityPreset,
+        graphicsTier: state.graphicsTier,
         manualQualityOverride: state.manualQualityOverride,
         autoQuality: state.autoQuality,
         audio: state.audio,

@@ -66,6 +66,7 @@ export const GameCanvas = memo(function GameCanvas({
     const engine = new GameEngine({
       canvas,
       initialQualityPreset: initialState.qualityPreset,
+      initialGraphicsTier: initialState.graphicsTier,
       autoQuality: initialState.autoQuality,
       manualQualityOverride: initialState.manualQualityOverride,
       audioSettings: initialState.audio,
@@ -134,6 +135,7 @@ export const GameCanvas = memo(function GameCanvas({
 
     // Imperative preference subscriptions so React never re-renders the canvas
     let prevQuality = initialState.qualityPreset;
+    let prevTier = initialState.graphicsTier;
     let prevAuto = initialState.autoQuality;
     let prevManual = initialState.manualQualityOverride;
     let prevAudio = initialState.audio;
@@ -149,8 +151,14 @@ export const GameCanvas = memo(function GameCanvas({
     let prevTraffic = initialState.trafficSettings;
 
     const unsubStore = useGameStore.subscribe((state) => {
-      if (state.qualityPreset !== prevQuality || state.manualQualityOverride !== prevManual) {
+      if (state.graphicsTier !== prevTier && state.manualQualityOverride) {
+        prevTier = state.graphicsTier;
         prevQuality = state.qualityPreset;
+        prevManual = state.manualQualityOverride;
+        engine.setGraphicsTier(state.graphicsTier, true);
+      } else if (state.qualityPreset !== prevQuality || state.manualQualityOverride !== prevManual) {
+        prevQuality = state.qualityPreset;
+        prevTier = state.graphicsTier;
         prevManual = state.manualQualityOverride;
         engine.setQualityPreset(state.qualityPreset, state.manualQualityOverride);
       }

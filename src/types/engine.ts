@@ -5,7 +5,7 @@ import type { TurnSignalState } from '@vehicles/TruckConfig';
 import type { SurfaceType } from '@world/terrain/TerrainTypes';
 import type { TrafficDiagnosticsSnapshot } from '@gameplay/traffic/TrafficTypes';
 import type { WeatherTelemetrySnapshot } from '@world/weather/WeatherTypes';
-import type { QualityPreset } from './graphics';
+import type { GraphicsTier, QualityPreset } from './graphics';
 import type { PhysicsStatus } from './physics';
 
 export type GameStatus = 'menu' | 'loading' | 'playing' | 'paused' | 'error';
@@ -59,11 +59,18 @@ export interface AudioSettings {
 export interface EngineTelemetry {
   fps: number;
   avgFps: number;
+  onePercentLowFps: number;
   frameTimeMs: number;
   speedKmh: number;
   qualityPreset: QualityPreset;
+  graphicsTier: GraphicsTier;
   autoQuality: boolean;
   renderScale: number;
+  rendererType: string;
+  gpuRendererName: string;
+  webgpuSupported: boolean;
+  loadedTextures: number;
+  loadedGeometries: number;
   physicsStatus: PhysicsStatus;
   physicsStepHz: number;
   cameraMode: CameraMode;

@@ -80,6 +80,10 @@ export class GameLoop {
     return this.timeManager.getFps();
   }
 
+  public getOnePercentLowFps(): number {
+    return this.timeManager.getOnePercentLowFps();
+  }
+
   public getFrameTimeMs(): number {
     return this.timeManager.getFrameTimeMs();
   }

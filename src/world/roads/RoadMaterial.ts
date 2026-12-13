@@ -87,10 +87,14 @@ float puddleMacro = rNoise(vRoadWorldPos.xz * 0.22);
 float puddleMicro = rNoise(vRoadWorldPos.xz * 0.85 + 7.3);
 float puddleMask = smoothstep(0.46, 0.78, puddleMacro * 0.72 + puddleMicro * 0.28) * uPuddleDetail;
 float wetFactor = clamp(uRoadWetness, 0.0, 1.0);
-// Subtle realistic highway wheel-track darkening & aggregate contrast
+// Realistic Indian highway wheel-track darkening, subtle bitumen repair patches, fine cracks & dusty edges
 float wheelTrack = exp(-pow((abs(vMapUv.x - 0.5) - 0.24) * 9.0, 2.0));
-float aggVar = (puddleMicro - 0.5) * 0.08;
-diffuseColor.rgb *= (0.94 + aggVar - wheelTrack * 0.09);
+float aggVar = (puddleMicro - 0.5) * 0.09;
+float repairPatch = smoothstep(0.74, 0.84, rNoise(vRoadWorldPos.xz * 0.14 + vec2(3.1, -5.2)));
+float crackLine = smoothstep(0.95, 0.99, abs(rNoise(vRoadWorldPos.xz * 1.9 + puddleMacro * 2.2) * 2.0 - 1.0));
+float edgeDust = smoothstep(0.36, 0.49, abs(vMapUv.x - 0.5)) * (0.45 + 0.55 * puddleMicro);
+diffuseColor.rgb *= (0.95 + aggVar - wheelTrack * 0.10 - repairPatch * 0.14 - crackLine * 0.18);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.36, 0.28), edgeDust * 0.38 * (1.0 - wetFactor * 0.6));
 diffuseColor.rgb *= mix(1.0, 0.62 - 0.14 * puddleMask, wetFactor);
 float edgeTrack = smoothstep(0.08, 0.42, abs(vMapUv.x - 0.5) * 2.0);
 float snowPatch = smoothstep(0.28, 0.74, rNoise(vRoadWorldPos.xz * 0.35) * 0.6 + edgeTrack * 0.7);

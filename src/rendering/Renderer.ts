@@ -121,6 +121,34 @@ export class Renderer {
     };
   }
 
+  public getMemoryStats(): { textures: number; geometries: number } {
+    return {
+      textures: this.webgl.info.memory.textures,
+      geometries: this.webgl.info.memory.geometries,
+    };
+  }
+
+  public getRendererInfo(): { api: string; gpuName: string; webgpuSupported: boolean } {
+    const gl = this.webgl.getContext();
+    let gpuName = 'WebGL 2 GPU';
+    try {
+      const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
+      if (debugInfo) {
+        gpuName = String(gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) || gpuName);
+      } else {
+        gpuName = String(gl.getParameter(gl.RENDERER) || gpuName);
+      }
+    } catch {
+      // Ignore context query errors
+    }
+    const webgpuSupported = typeof navigator !== 'undefined' && 'gpu' in navigator;
+    return {
+      api: 'WebGL 2',
+      gpuName,
+      webgpuSupported,
+    };
+  }
+
   public updateSize(): void {
     if (this.disposed) return;
     const parent = this.canvas.parentElement;

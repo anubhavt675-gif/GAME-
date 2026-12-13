@@ -20,7 +20,7 @@ import { useFullscreen } from '@hooks/useFullscreen';
 import { useCareerStore } from '@stores/useCareerStore';
 import { useGameStore } from '@stores/useGameStore';
 import type { CameraMode, EngineTelemetry } from '@/types/engine';
-import type { QualityPreset } from '@/types/graphics';
+import type { GraphicsTier } from '@/types/graphics';
 import type { TouchControlKey } from '@/types/input';
 import type { RoadDebugFlags } from '@world/roads/RoadTypes';
 
@@ -40,11 +40,18 @@ const GarageModal = lazy(() =>
 const INITIAL_TELEMETRY: EngineTelemetry = {
   fps: 60,
   avgFps: 60,
+  onePercentLowFps: 60,
   frameTimeMs: 16.7,
   speedKmh: 0,
-  qualityPreset: 'MEDIUM',
+  qualityPreset: 'HIGH',
+  graphicsTier: 'HIGH',
   autoQuality: true,
   renderScale: 1,
+  rendererType: 'WebGL 2',
+  gpuRendererName: 'Detecting GPU...',
+  webgpuSupported: false,
+  loadedTextures: 0,
+  loadedGeometries: 0,
   physicsStatus: 'initializing',
   physicsStepHz: 60,
   cameraMode: 'chase',
@@ -128,7 +135,7 @@ export function GameplayScreen() {
   const error = useGameStore((s) => s.error);
   const contextLost = useGameStore((s) => s.contextLost);
   const activeModal = useGameStore((s) => s.activeModal);
-  const qualityPreset = useGameStore((s) => s.qualityPreset);
+  const graphicsTier = useGameStore((s) => s.graphicsTier);
   const autoQuality = useGameStore((s) => s.autoQuality);
   const showPhysicsDebug = useGameStore((s) => s.showPhysicsDebug);
   const showPerfPanel = useGameStore((s) => s.showPerfPanel);
@@ -139,7 +146,7 @@ export function GameplayScreen() {
   const startWithIntro = useGameStore((s) => s.startWithIntro);
 
   const setActiveModal = useGameStore((s) => s.setActiveModal);
-  const setQualityPreset = useGameStore((s) => s.setQualityPreset);
+  const setGraphicsTier = useGameStore((s) => s.setGraphicsTier);
   const setAutoQuality = useGameStore((s) => s.setAutoQuality);
   const setShowPhysicsDebug = useGameStore((s) => s.setShowPhysicsDebug);
   const setShowPerfPanel = useGameStore((s) => s.setShowPerfPanel);
@@ -379,12 +386,11 @@ export function GameplayScreen() {
     setRoadDebugFlags(updated);
   }, []);
 
-  const handleSelectQuality = useCallback(
-    (preset: QualityPreset) => {
-      setAutoQuality(false);
-      setQualityPreset(preset, true);
+  const handleSelectTier = useCallback(
+    (tier: GraphicsTier) => {
+      setGraphicsTier(tier, true);
     },
-    [setAutoQuality, setQualityPreset],
+    [setGraphicsTier],
   );
 
   const handleSelectAutoQuality = useCallback(() => {
@@ -566,12 +572,12 @@ export function GameplayScreen() {
 
       {status === 'paused' && !contextLost && activeModal === 'none' && !completionModal && (
         <PauseMenu
-          qualityPreset={qualityPreset}
+          graphicsTier={graphicsTier}
           autoQuality={autoQuality}
           showPhysicsDebug={showPhysicsDebug}
           onResume={handleResume}
           onResetVehicle={handleResetVehicle}
-          onSelectQuality={handleSelectQuality}
+          onSelectTier={handleSelectTier}
           onSelectAutoQuality={handleSelectAutoQuality}
           onTogglePhysicsDebug={handleTogglePhysicsDebug}
           onOpenSettings={() => setActiveModal('settings')}

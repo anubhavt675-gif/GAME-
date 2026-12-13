@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { EventBus } from '@core/EventBus';
+import { TimeManager } from '@core/TimeManager';
 import { MissionManager } from '@gameplay/missions';
 import {
   GAME_TAGLINE,
@@ -10,8 +11,13 @@ import {
   getContractById,
 } from '@gameplay/story/StoryData';
 import { StoryEventManager } from '@gameplay/story/StoryEventManager';
-import { QUALITY_PROFILES } from '@optimization/QualityManager';
+import {
+  GRAPHICS_TIER_ORDER,
+  QUALITY_PROFILES,
+  QualityManager,
+} from '@optimization/QualityManager';
 import { useCareerStore } from '@stores/useCareerStore';
+import { buildIndianTruckExteriorDetails } from '@vehicles/IndianTruckExteriorDetail';
 import { SharmaTransportYard } from '@world/yard/SharmaTransportYard';
 
 describe('THE LAST HIGHWAY — Story, Career, Yard & Mission Systems', () => {
@@ -203,6 +209,47 @@ describe('THE LAST HIGHWAY — Story, Career, Yard & Mission Systems', () => {
       expect(overlaps).toBe(false);
     }
 
+    // Confirm reference architectural landmarks are mounted
+    expect(yard.group.getObjectByName('SharmaTransportOffice')).toBeTruthy();
+    expect(yard.group.getObjectByName('SharmaIndustrialWarehouse')).toBeTruthy();
+    expect(yard.group.getObjectByName('SharmaOrangeGateway')).toBeTruthy();
+    expect(yard.group.getObjectByName('SharmaYardHedgeShrubs')).toBeTruthy();
+
     yard.dispose();
+  });
+
+  it('supports 5-tier adaptive graphics presets, 1% low FPS tracking, and upgraded truck exterior details', () => {
+    expect(GRAPHICS_TIER_ORDER).toEqual([
+      'ULTRA_PERFORMANCE',
+      'PERFORMANCE',
+      'BALANCED',
+      'HIGH',
+      'ULTRA',
+    ]);
+    const qm = new QualityManager('MEDIUM', true, false);
+    const up = qm.setTier('ULTRA_PERFORMANCE', true);
+    expect(up.renderScale).toBe(0.65);
+    expect(up.shadowsEnabled).toBe(false);
+    const high = qm.setTier('HIGH', true);
+    expect(high.renderScale).toBe(1.0);
+    expect(high.shadowMapSize).toBe(1024);
+
+    // Verify 1% low FPS tracks slowest frame spikes accurately
+    const tm = new TimeManager();
+    let now = 1000;
+    tm.advance(now);
+    for (let i = 0; i < 24; i++) {
+      now += i === 10 ? 50 : 16.67; // one 50ms spike (~20 FPS)
+      tm.advance(now);
+    }
+    expect(tm.getOnePercentLowFps()).toBeLessThan(tm.getFps());
+    expect(tm.getOnePercentLowFps()).toBeGreaterThan(15);
+
+    // Verify upgraded Indian truck exterior bundle mounts and disposes cleanly
+    const truckExt = buildIndianTruckExteriorDetails();
+    expect(truckExt.group.getObjectByName('RearNumberPlate')).toBeTruthy();
+    expect(truckExt.group.getObjectByName('RearHornOkPleasePanel')).toBeTruthy();
+    expect(truckExt.group.getObjectByName('VehicleContactShadow')).toBeTruthy();
+    truckExt.dispose();
   });
 });
