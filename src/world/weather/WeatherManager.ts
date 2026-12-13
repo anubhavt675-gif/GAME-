@@ -249,6 +249,7 @@ export class WeatherManager {
         moisture: Math.max(scalars.rainIntensity, scalars.surfaceWetness * 0.45),
         lightTintHex: atmo.daylightFactor > 0.3 ? atmo.sunColorHex : atmo.hemiSkyHex,
         windshieldEnabled: this.prefs.windshieldEffectsEnabled,
+        nightFactor: atmo.nightFactor,
       });
     }
 

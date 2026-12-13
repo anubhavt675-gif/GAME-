@@ -912,3 +912,691 @@ button {
     grid-template-columns: repeat(2, 1fr);
   }
 }
+
+/* ==================== THE LAST HIGHWAY — HUD, MODALS & PROFILER ==================== */
+
+.tlh-hud-left-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.tlh-hud-left-stack > * {
+  pointer-events: auto;
+}
+
+.tlh-mission-hud {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  max-width: 390px;
+  background: linear-gradient(135deg, rgba(10, 17, 28, 0.9), rgba(16, 26, 42, 0.84));
+  border: 1px solid rgba(245, 158, 11, 0.42);
+  border-left: 3px solid #f59e0b;
+  border-radius: 10px;
+  backdrop-filter: blur(8px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
+}
+
+.tlh-mission-nav-arrow {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.tlh-mission-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tlh-mission-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+}
+
+.tlh-mission-badge {
+  color: #facc15;
+  font-weight: 700;
+}
+
+.tlh-mission-dist {
+  color: #4ade80;
+  font-weight: 700;
+}
+
+.tlh-mission-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tlh-mission-step {
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+.tlh-action-prompt-bar {
+  position: fixed;
+  bottom: 118px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 25;
+  pointer-events: auto;
+}
+
+.tlh-prompt-btn {
+  padding: 10px 20px;
+  border-radius: 999px;
+  border: 1px solid rgba(250, 204, 21, 0.65);
+  background: linear-gradient(135deg, rgba(180, 83, 9, 0.92), rgba(217, 119, 6, 0.92));
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.45);
+  transition: transform 120ms ease, filter 120ms ease;
+}
+
+.tlh-prompt-btn:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.08);
+}
+
+.tlh-prompt-btn--green {
+  border-color: rgba(74, 222, 128, 0.7);
+  background: linear-gradient(135deg, rgba(21, 128, 61, 0.92), rgba(22, 163, 74, 0.92));
+}
+
+.tlh-prompt-pill {
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(10, 17, 28, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  color: #f8fafc;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+/* Developer Performance Debug Panel */
+.perf-debug-panel {
+  position: fixed;
+  top: 162px;
+  right: 16px;
+  width: 280px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(8, 13, 22, 0.88);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  backdrop-filter: blur(8px);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: #e2e8f0;
+  z-index: 40;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+
+.perf-debug-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 700;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: #38bdf8;
+  padding-bottom: 6px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.perf-debug-close {
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  font-size: 15px;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.perf-debug-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.perf-debug-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.perf-debug-row span {
+  color: #94a3b8;
+}
+
+.perf-debug-subsystems {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(148, 163, 184, 0.2);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 10px;
+  color: #cbd5e1;
+}
+
+/* Mission Toast & Story Radio Dialogue */
+.tlh-toast {
+  position: fixed;
+  top: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 18px;
+  border-radius: 10px;
+  background: rgba(10, 17, 28, 0.92);
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  max-width: 440px;
+  text-align: center;
+}
+
+.tlh-toast--success {
+  border-color: rgba(74, 222, 128, 0.65);
+}
+
+.tlh-toast strong {
+  font-size: 13px;
+  color: #fef08a;
+}
+
+.tlh-toast--success strong {
+  color: #4ade80;
+}
+
+.tlh-toast span {
+  font-size: 12px;
+  color: #e2e8f0;
+}
+
+.tlh-dialogue-bar {
+  position: fixed;
+  bottom: 168px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 35;
+  max-width: 560px;
+  padding: 12px 18px;
+  border-radius: 10px;
+  background: rgba(8, 14, 24, 0.9);
+  border: 1px solid rgba(56, 189, 248, 0.38);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  text-align: center;
+}
+
+.tlh-dialogue-speaker {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #facc15;
+  margin-bottom: 4px;
+}
+
+.tlh-dialogue-speaker span {
+  color: #94a3b8;
+}
+
+.tlh-dialogue-text {
+  font-size: 13px;
+  color: #f8fafc;
+  line-height: 1.45;
+}
+
+/* Cinematic Intro Letterbox */
+.tlh-intro-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.tlh-letterbox {
+  background: linear-gradient(180deg, rgba(6, 10, 18, 0.94), rgba(6, 10, 18, 0.72));
+  padding: 18px 28px;
+  pointer-events: auto;
+}
+
+.tlh-letterbox--top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid rgba(245, 158, 11, 0.25);
+}
+
+.tlh-letterbox--bottom {
+  background: linear-gradient(0deg, rgba(6, 10, 18, 0.96), rgba(6, 10, 18, 0.76));
+  border-top: 1px solid rgba(245, 158, 11, 0.25);
+  display: flex;
+  justify-content: center;
+}
+
+.tlh-intro-brand {
+  display: flex;
+  flex-direction: column;
+}
+
+.tlh-intro-brand strong {
+  font-size: 16px;
+  letter-spacing: 0.14em;
+  color: #facc15;
+}
+
+.tlh-intro-brand span {
+  font-size: 11px;
+  color: #94a3b8;
+  font-style: italic;
+}
+
+.tlh-intro-card {
+  width: 100%;
+  max-width: 680px;
+}
+
+.tlh-intro-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: #f59e0b;
+  letter-spacing: 0.1em;
+  margin-bottom: 4px;
+}
+
+.tlh-intro-title {
+  margin: 0 0 8px;
+  font-size: 24px;
+  color: #ffffff;
+}
+
+.tlh-intro-body {
+  margin: 0 0 12px;
+  font-size: 14px;
+  color: #cbd5e1;
+  line-height: 1.55;
+}
+
+.tlh-intro-contract-pill {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 14px;
+  margin-bottom: 12px;
+  border-radius: 8px;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  font-size: 12px;
+  color: #fef3c7;
+}
+
+.tlh-intro-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.tlh-intro-dots {
+  display: flex;
+  gap: 6px;
+}
+
+.tlh-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(148, 163, 184, 0.35);
+}
+
+.tlh-dot--active {
+  background: #f59e0b;
+  width: 22px;
+  border-radius: 4px;
+}
+
+/* Career Modals (Contracts, Garage, Story Chapters, Completion Receipt) */
+.tlh-pill {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.16);
+  color: #e2e8f0;
+}
+
+.tlh-pill--gold {
+  background: rgba(245, 158, 11, 0.2);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #fde047;
+}
+
+.tlh-card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 62vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.tlh-contract-card {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(15, 23, 38, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.tlh-contract-card--active {
+  border-color: rgba(245, 158, 11, 0.6);
+  background: rgba(24, 34, 52, 0.88);
+}
+
+.tlh-contract-card--locked {
+  opacity: 0.62;
+}
+
+.tlh-contract-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.tlh-contract-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: #94a3b8;
+  margin-bottom: 3px;
+}
+
+.tlh-tag-done {
+  color: #4ade80;
+  font-weight: 700;
+}
+
+.tlh-contract-title {
+  margin: 0;
+  font-size: 15px;
+  color: #f8fafc;
+}
+
+.tlh-contract-payout {
+  font-family: var(--font-mono);
+  font-size: 16px;
+  font-weight: 800;
+  color: #facc15;
+}
+
+.tlh-contract-route {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+.tlh-route-arrow {
+  color: #f59e0b;
+  font-weight: 700;
+}
+
+.tlh-contract-desc {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: #94a3b8;
+  line-height: 1.45;
+}
+
+.tlh-contract-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.tlh-contract-client {
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.tlh-lock-badge {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: #f87171;
+}
+
+.tlh-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.tlh-stat-box {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(15, 23, 38, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tlh-stat-box span {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: #94a3b8;
+}
+
+.tlh-stat-box strong {
+  font-size: 12px;
+  color: #f8fafc;
+}
+
+.tlh-service-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.tlh-service-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(15, 23, 38, 0.8);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.tlh-service-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: #94a3b8;
+}
+
+.tlh-service-val {
+  font-size: 18px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.tlh-section-heading {
+  margin: 12px 0 8px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #f59e0b;
+}
+
+.tlh-upgrade-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.tlh-upgrade-card {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(15, 23, 38, 0.75);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+.tlh-upgrade-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 13px;
+  color: #f8fafc;
+}
+
+.tlh-upgrade-desc {
+  margin: 5px 0 8px;
+  font-size: 11px;
+  color: #94a3b8;
+  line-height: 1.4;
+}
+
+.tlh-upgrade-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.tlh-upgrade-bonus {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: #4ade80;
+}
+
+.tlh-livery-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.tlh-livery-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(15, 23, 38, 0.75);
+  color: #e2e8f0;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.tlh-livery-btn--active {
+  border-color: #f59e0b;
+  background: rgba(245, 158, 11, 0.14);
+}
+
+.tlh-swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  flex-shrink: 0;
+}
+
+.tlh-livery-name {
+  flex: 1;
+  text-align: left;
+}
+
+.tlh-livery-price {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: #facc15;
+}
+
+.tlh-chapter-banner {
+  padding: 8px 12px;
+  border-radius: 8px;
+  margin-bottom: 12px;
+  background: rgba(245, 158, 11, 0.18);
+  border: 1px solid rgba(245, 158, 11, 0.5);
+  color: #fde047;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.tlh-receipt {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(12, 19, 31, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.tlh-receipt-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+.tlh-receipt-total {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-top: 8px;
+  margin-top: 4px;
+  border-top: 1px solid rgba(148, 163, 184, 0.25);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: #f8fafc;
+}
+
+.tlh-receipt-total strong {
+  font-size: 18px;
+  color: #facc15;
+}
+
+.tlh-menu-row-split {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 8px;
+}

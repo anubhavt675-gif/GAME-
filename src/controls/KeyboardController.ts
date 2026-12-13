@@ -27,6 +27,8 @@ export const DEFAULT_KEY_BINDINGS: KeyBindings = {
   indicatorLeft: ['BracketLeft'],
   indicatorRight: ['BracketRight'],
   toggleHazards: ['KeyH'],
+  interact: ['KeyF'],
+  togglePerfPanel: ['F8'],
 };
 
 const SCROLL_PREVENT_CODES = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
@@ -47,7 +49,7 @@ export class KeyboardController {
       event.preventDefault();
     }
 
-    if (event.code === 'F3') {
+    if (event.code === 'F3' || event.code === 'F8') {
       event.preventDefault();
     }
 

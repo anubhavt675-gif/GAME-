@@ -116,22 +116,25 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
         }
       }
 
-      // Dynamic animated cloud decks controlled by WeatherManager
+      // Dynamic animated cloud decks controlled by WeatherManager (adaptive cost per preset)
       if (elevation > 0.015) {
         vec2 windShift = vec2(uCloudTime * 0.012, uCloudTime * 0.006);
         vec2 cloudUv = dir.xz / (elevation + 0.20) * 0.72 + windShift;
-        vec2 warp = vec2(skyFbm(cloudUv * 0.55 + vec2(3.1, 1.2)), skyFbm(cloudUv * 0.55 + vec2(-2.4, 5.7)));
-        vec2 warpedUv = cloudUv + (warp - 0.5) * 0.65;
+        vec2 warpedUv = cloudUv;
+        if (uCloudDetailSteps >= 1.5) {
+          vec2 warp = vec2(skyFbm(cloudUv * 0.55 + vec2(3.1, 1.2)), skyFbm(cloudUv * 0.55 + vec2(-2.4, 5.7)));
+          warpedUv = cloudUv + (warp - 0.5) * 0.65;
+        }
         float cBase = skyFbm(warpedUv + vec2(1.4, -0.6));
-        float cDetail = skyFbm(warpedUv * 2.7 + vec2(4.7, 2.1));
-        float cloudField = cBase * 0.66 + cDetail * 0.34;
+        float cloudField = cBase;
+        if (uCloudDetailSteps > 2.5) {
+          float cDetail = skyFbm(warpedUv * 2.7 + vec2(4.7, 2.1));
+          cloudField = cBase * 0.66 + cDetail * 0.34;
+        }
 
         float covStart = mix(0.68, 0.16, clamp(uCloudCoverage, 0.0, 1.0));
         float covEnd = covStart + 0.28;
         float cumulusDensity = smoothstep(covStart, covEnd, cloudField);
-
-        float cirrusFbm = skyFbm(cloudUv * vec2(2.1, 0.46) + vec2(9.2, -3.4));
-        float cirrusDensity = smoothstep(0.50 - uCloudCoverage * 0.18, 0.84, cirrusFbm) * 0.34;
 
         float horizonFade = smoothstep(0.015, 0.16, elevation);
         float silverLining = pow(sunDot, 5.0) * (1.0 - uCloudDarkness * 0.85) * 0.30;
@@ -141,7 +144,11 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
         vec3 cumulusCol = mix(shadeTone, litTone, smoothstep(0.32, 0.78, cBase));
         cumulusCol += vec3(0.45, 0.55, 0.75) * uLightningFlash * 0.65;
 
-        skyColor = mix(skyColor, litTone * 0.96, cirrusDensity * horizonFade * (1.0 - uCloudDarkness * 0.4));
+        if (uCloudDetailSteps >= 1.5) {
+          float cirrusFbm = skyFbm(cloudUv * vec2(2.1, 0.46) + vec2(9.2, -3.4));
+          float cirrusDensity = smoothstep(0.50 - uCloudCoverage * 0.18, 0.84, cirrusFbm) * 0.34;
+          skyColor = mix(skyColor, litTone * 0.96, cirrusDensity * horizonFade * (1.0 - uCloudDarkness * 0.4));
+        }
         skyColor = mix(skyColor, cumulusCol, cumulusDensity * horizonFade * mix(0.68, 0.94, uCloudCoverage));
       }
 
@@ -175,6 +182,9 @@ export class SceneManager {
   private readonly baseFogDensity = 0.00021;
 
   private crateTexture: THREE.CanvasTexture | null = null;
+  private readonly scratchStormZenith = new THREE.Color(0x3a4350);
+  private readonly scratchStormHorizon = new THREE.Color(0x525d6b);
+  private readonly scratchStormFog = new THREE.Color(0x4f5a67);
 
   constructor(sunDirection: THREE.Vector3, initialProfile: QualityProfile) {
     this.scene = new THREE.Scene();
@@ -278,11 +288,11 @@ export class SceneManager {
         const overcast = options.cloudDarkness ?? 0;
         if (options.zenithHex !== undefined) {
           const z = (mat.uniforms.uZenithColor!.value as THREE.Color).setHex(options.zenithHex);
-          z.lerp(new THREE.Color(0x3a4350), overcast * 0.62);
+          z.lerp(this.scratchStormZenith, overcast * 0.62);
         }
         if (options.horizonHex !== undefined) {
           const h = (mat.uniforms.uHorizonColor!.value as THREE.Color).setHex(options.horizonHex);
-          h.lerp(new THREE.Color(0x525d6b), overcast * 0.65);
+          h.lerp(this.scratchStormHorizon, overcast * 0.65);
           (mat.uniforms.uMidSkyColor!.value as THREE.Color)
             .copy(mat.uniforms.uZenithColor!.value as THREE.Color)
             .lerp(h, 0.56);
@@ -312,10 +322,10 @@ export class SceneManager {
       const fogCol = this.fog.color.setHex(options.fogHex);
       const overcast = options.cloudDarkness ?? 0;
       if (overcast > 0.05) {
-        const stormGrey = new THREE.Color(0x4f5a67).multiplyScalar(
-          0.32 + 0.68 * (options.daylightFactor ?? 1),
-        );
-        fogCol.lerp(stormGrey, overcast * 0.68);
+        this.scratchStormFog
+          .setHex(0x4f5a67)
+          .multiplyScalar(0.32 + 0.68 * (options.daylightFactor ?? 1));
+        fogCol.lerp(this.scratchStormFog, overcast * 0.68);
       }
       if ((options.lightningFlash ?? 0) > 0.01) {
         fogCol.offsetHSL(0, -0.05, options.lightningFlash! * 0.14);

@@ -18,12 +18,12 @@ export type InitStage =
 
 export interface EngineError {
   code:
-    | 'WEBGL_UNSUPPORTED'
-    | 'WEBGL_CONTEXT_LOST'
-    | 'WASM_INIT_FAILED'
-    | 'WORKER_FAILED'
-    | 'ASSET_LOAD_FAILED'
-    | 'RUNTIME_ERROR';
+  | 'WEBGL_UNSUPPORTED'
+  | 'WEBGL_CONTEXT_LOST'
+  | 'WASM_INIT_FAILED'
+  | 'WORKER_FAILED'
+  | 'ASSET_LOAD_FAILED'
+  | 'RUNTIME_ERROR';
   title: string;
   message: string;
   recoverable: boolean;
@@ -58,9 +58,11 @@ export interface AudioSettings {
 
 export interface EngineTelemetry {
   fps: number;
+  avgFps: number;
   frameTimeMs: number;
   speedKmh: number;
   qualityPreset: QualityPreset;
+  autoQuality: boolean;
   renderScale: number;
   physicsStatus: PhysicsStatus;
   physicsStepHz: number;
@@ -101,6 +103,13 @@ export interface EngineTelemetry {
   roadMs: number;
   vegetationMs: number;
   renderMs: number;
+  activeObjects?: number;
+  renderWidth?: number;
+  renderHeight?: number;
+  memoryUsedMb?: number | null;
+  trafficActiveCount: number;
+  inGarageBay?: boolean;
+  nearCargoBay?: boolean;
   physicsTestMode: boolean;
   headingDeg: number;
   wiperMode: WiperSpeedMode;

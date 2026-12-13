@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 
 /**
- * Calibrates cabin windshield & side window clarity, subtle glass reflection,
- * renderOrder ordering, and exposes hooks for future Phase 08 rain/fog droplets.
+ * Calibrates cabin windshield & side window clarity so the exterior road remains
+ * crisp and vivid without milky white haze, excessive sky reflection, or depth-write artifacts.
  */
 export class WindshieldController {
   private readonly glassMaterials: THREE.MeshStandardMaterial[] = [];
@@ -19,11 +19,12 @@ export class WindshieldController {
       for (const mat of list) {
         if (!(mat instanceof THREE.MeshStandardMaterial)) continue;
         if (mat.name.includes('Glass') || mat.name.includes('Windshield')) {
+          mat.color.setHex(0xdce8f0);
           mat.transparent = true;
-          mat.opacity = 0.15;
-          mat.roughness = 0.05;
-          mat.metalness = 0.1;
-          mat.envMapIntensity = 0.48;
+          mat.opacity = 0.035; // Crystal-clear minimal glass tint (zero milky haze)
+          mat.roughness = 0.04;
+          mat.metalness = 0.0;
+          mat.envMapIntensity = 0.08;
           mat.depthWrite = false;
           mat.needsUpdate = true;
 
@@ -41,12 +42,11 @@ export class WindshieldController {
     });
   }
 
-  /** Reserved hook for Phase 08 rain/mist effects. */
   public setWeatherMoisture(amount01: number): void {
     this.weatherMoisture = Math.min(1, Math.max(0, amount01));
     for (const mat of this.glassMaterials) {
-      mat.roughness = 0.05 + this.weatherMoisture * 0.16;
-      mat.opacity = 0.15 + this.weatherMoisture * 0.08;
+      mat.roughness = 0.04 + this.weatherMoisture * 0.14;
+      mat.opacity = 0.035 + this.weatherMoisture * 0.075;
     }
   }
 

@@ -58,6 +58,8 @@ export class VisualTestZoneManager {
 
   private currentQuality: VegetationQualitySettings;
   private lastLodCamPos = new THREE.Vector3(Number.POSITIVE_INFINITY, 0, 0);
+  private readonly zoneCenter = new THREE.Vector3(0, 80, -240);
+  private readonly lod0CountersScratch = new Map<VegetationSpeciesId, number>();
   private assetsFromGlb = false;
   private initialized = false;
 
@@ -92,6 +94,8 @@ export class VisualTestZoneManager {
     ]);
     this.assets = assets;
     this.assetsFromGlb = allFromGlb;
+    const midSample = roadSampler.getSampleAt((this.config.roadStartM + this.config.roadEndM) * 0.5);
+    this.zoneCenter.set(midSample.x, midSample.y, midSample.z);
     this.placement = VegetationPlacement.generate(
       this.config,
       terrainSampler,
@@ -133,7 +137,7 @@ export class VisualTestZoneManager {
         inst.count = 0;
         inst.receiveShadow = true;
         inst.castShadow = this.currentQuality.treeCastShadow;
-        inst.frustumCulled = true;
+        inst.frustumCulled = false;
         instMeshes.push(inst);
         this.group.add(inst);
       }
@@ -148,7 +152,7 @@ export class VisualTestZoneManager {
       inst.count = 0;
       inst.receiveShadow = false;
       inst.castShadow = false;
-      inst.frustumCulled = true;
+      inst.frustumCulled = false;
       this.group.add(inst);
       return inst;
     });
@@ -250,7 +254,16 @@ export class VisualTestZoneManager {
 
     this.loader.windTimeUniform.value += dt;
 
-    if (cameraPos.distanceToSquared(this.lastLodCamPos) > 64) {
+    // Distance-cull entire visual test zone once player drives far up the highway
+    const zoneDistSq =
+      (cameraPos.x - this.zoneCenter.x) ** 2 + (cameraPos.z - this.zoneCenter.z) ** 2;
+    const withinZone = zoneDistSq <= 860 * 860;
+    if (this.group.visible !== withinZone) {
+      this.group.visible = withinZone;
+    }
+    if (!withinZone) return;
+
+    if (cameraPos.distanceToSquared(this.lastLodCamPos) > 900) {
       this.rebuildTreeLOD(cameraPos);
     }
   }
@@ -267,7 +280,8 @@ export class VisualTestZoneManager {
     const maxTrees = Math.min(this.currentQuality.maxTrees, this.placement.trees.length);
     const lodDistSq = this.currentQuality.lodSwitchDistanceM ** 2;
 
-    const lod0Counters = new Map<VegetationSpeciesId, number>();
+    const lod0Counters = this.lod0CountersScratch;
+    lod0Counters.clear();
     for (const sp of TREE_SPECIES) lod0Counters.set(sp, 0);
     let lod1Count = 0;
 
@@ -324,10 +338,6 @@ export class VisualTestZoneManager {
         mesh.visible = count > 0;
         mesh.instanceMatrix.needsUpdate = true;
         if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-        if (count > 0) {
-          mesh.computeBoundingBox();
-          mesh.computeBoundingSphere();
-        }
       }
     }
 
@@ -336,10 +346,6 @@ export class VisualTestZoneManager {
       lodMesh.visible = lod1Count > 0;
       lodMesh.instanceMatrix.needsUpdate = true;
       if (lodMesh.instanceColor) lodMesh.instanceColor.needsUpdate = true;
-      if (lod1Count > 0) {
-        lodMesh.computeBoundingBox();
-        lodMesh.computeBoundingSphere();
-      }
     }
 
     this.activeTreesLod0 = totalLod0;

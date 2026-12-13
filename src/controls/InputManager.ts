@@ -86,6 +86,9 @@ export class InputManager {
     if (this.keyboard.consumeActionJustPressed('toggleDebug')) {
       this.eventBus?.emit('input:action', { action: 'toggleDebug' });
     }
+    if (this.keyboard.consumeActionJustPressed('togglePerfPanel')) {
+      this.eventBus?.emit('input:action', { action: 'togglePerfPanel' });
+    }
 
     if (!gameplayActive) {
       this.resetState();
@@ -147,6 +150,9 @@ export class InputManager {
     }
     if (this.keyboard.consumeActionJustPressed('toggleIgnition')) {
       this.eventBus?.emit('input:action', { action: 'toggleIgnition' });
+    }
+    if (this.keyboard.consumeActionJustPressed('interact')) {
+      this.eventBus?.emit('input:action', { action: 'interact' });
     }
     if (this.keyboard.consumeActionJustPressed('gearUp')) {
       this.eventBus?.emit('input:action', { action: 'gearUp' });

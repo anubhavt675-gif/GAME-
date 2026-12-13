@@ -12,9 +12,9 @@ export type PostFxActiveMode = 'off' | 'high-cinematic' | 'ultra-filmic';
 const HIMALAYAN_GRADE_SHADER = {
   uniforms: {
     tDiffuse: { value: null },
-    uContrast: { value: 1.045 },
-    uSaturation: { value: 1.05 },
-    uVignette: { value: 0.12 },
+    uContrast: { value: 1.1 },
+    uSaturation: { value: 1.14 },
+    uVignette: { value: 0.1 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -108,8 +108,8 @@ export class PostProcessing {
 
     try {
       const renderTarget = new THREE.WebGLRenderTarget(safeW, safeH, {
-        type: THREE.HalfFloatType,
-        samples: profile.antialias ? 4 : 0,
+        type: desiredMode === 'ultra-filmic' ? THREE.HalfFloatType : THREE.UnsignedByteType,
+        samples: desiredMode === 'ultra-filmic' && profile.antialias ? 2 : 0,
       });
       this.composer = new EffectComposer(this.renderer.webgl, renderTarget);
       this.composer.setPixelRatio(this.renderer.webgl.getPixelRatio());
@@ -153,6 +153,12 @@ export class PostProcessing {
     const safeH = Math.max(1, height);
     this.composer.setPixelRatio(this.renderer.webgl.getPixelRatio());
     this.composer.setSize(safeW, safeH);
+  }
+
+  public syncRenderScale(): void {
+    if (!this.composer || this.activeMode === 'off') return;
+    const { width, height } = this.renderer.getSize();
+    this.resize(width, height);
   }
 
   public render(scene: THREE.Scene, camera: THREE.Camera): void {

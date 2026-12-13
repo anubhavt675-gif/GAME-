@@ -5,6 +5,10 @@ import { createEmptyVehicleTelemetry } from '@physics/vehicle/VehicleTelemetry';
 import type { CameraMode } from '@/types/engine';
 import type { QualityProfile } from '@/types/graphics';
 import type { InputState } from '@/types/input';
+import {
+  buildIndianTruckExteriorDetails,
+  type IndianTruckExteriorBundle,
+} from './IndianTruckExteriorDetail';
 import { CockpitManager } from './interior/CockpitManager';
 import { DEFAULT_MIRROR_SETTINGS, type MirrorSettings } from './interior/MirrorSystem';
 import type { WiperSpeedMode } from './interior/WiperAnimator';
@@ -39,6 +43,7 @@ export class TruckVisualController {
   private activeProfile: QualityProfile | null = null;
   private mirrorSettings: MirrorSettings = { ...DEFAULT_MIRROR_SETTINGS };
   private readonly fallbackTelemetry = createEmptyVehicleTelemetry();
+  private exteriorArtwork: IndianTruckExteriorBundle | null = null;
   private lodReloadInFlight = false;
 
   constructor(
@@ -71,6 +76,14 @@ export class TruckVisualController {
   }
 
   private bindLoadedRig(rig: LoadedTruckRig, profile: QualityProfile): void {
+    if (this.exteriorArtwork) {
+      this.exteriorArtwork.group.removeFromParent();
+      this.exteriorArtwork.dispose();
+      this.exteriorArtwork = null;
+    }
+    this.exteriorArtwork = buildIndianTruckExteriorDetails();
+    rig.root.add(this.exteriorArtwork.group);
+
     this.materials.clear();
     this.materials.registerSubtree(rig.root, profile);
 
@@ -117,14 +130,20 @@ export class TruckVisualController {
         .finally(() => {
           this.lodReloadInFlight = false;
         });
-    } else if (profile.preset === 'ULTRA' && this.resourceManager) {
+    } else if (
+      this.resourceManager &&
+      (profile.preset === 'ULTRA' || this.model.getRig()?.interiorLoaded)
+    ) {
       void this.ensureInteriorLoaded();
     }
   }
 
   public async ensureInteriorLoaded(): Promise<void> {
     if (!this.resourceManager || !this.activeProfile) return;
-    const interior = await this.model.ensureInteriorLoaded(this.resourceManager);
+    const interior = await this.model.ensureInteriorLoaded(
+      this.resourceManager,
+      this.activeProfile,
+    );
     const rig = this.model.getRig();
     if (interior && rig) {
       this.materials.registerSubtree(interior, this.activeProfile);
@@ -139,6 +158,9 @@ export class TruckVisualController {
     this.cockpit.setInteriorVisibility(
       isCockpit || mode === 'hood' || mode === 'front' || mode === 'side',
     );
+    if (this.exteriorArtwork) {
+      this.exteriorArtwork.roofCrown.visible = !isCockpit;
+    }
     if (isCockpit) {
       void this.ensureInteriorLoaded();
     }
@@ -242,6 +264,11 @@ export class TruckVisualController {
   }
 
   public dispose(): void {
+    if (this.exteriorArtwork) {
+      this.exteriorArtwork.group.removeFromParent();
+      this.exteriorArtwork.dispose();
+      this.exteriorArtwork = null;
+    }
     this.cockpit.dispose();
     this.lighting.dispose();
     this.materials.clear();

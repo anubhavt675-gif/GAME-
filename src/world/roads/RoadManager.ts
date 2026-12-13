@@ -35,6 +35,7 @@ export class RoadManager {
   private collision: RoadCollision | null = null;
   private currentQuality: RoadQualitySettings;
   private maxRoadVisibleDistM = 1150;
+  private readonly lastUpdatePos = new THREE.Vector3(Number.POSITIVE_INFINITY, 0, 0);
   private wireframe = false;
   private initialized = false;
 
@@ -103,8 +104,10 @@ export class RoadManager {
     this.initialized = true;
   }
 
-  public update(focusPos: THREE.Vector3): void {
+  public update(focusPos: THREE.Vector3, force = false): void {
     if (!this.initialized || !this.collision) return;
+    if (!force && focusPos.distanceToSquared(this.lastUpdatePos) < 144) return;
+    this.lastUpdatePos.copy(focusPos);
     this.collision.updateAroundPosition(focusPos, this.currentQuality.colliderRadiusM);
     this.updateChunkVisibility(focusPos);
   }
@@ -113,6 +116,7 @@ export class RoadManager {
     this.currentQuality = this.config.qualityMap[profile.preset];
     const terrainTier = DEFAULT_TERRAIN_CONFIG.qualityMap[profile.preset];
     this.maxRoadVisibleDistM = terrainTier.viewRadiusChunks * DEFAULT_TERRAIN_CONFIG.chunkSize - 45;
+    this.lastUpdatePos.x = Number.POSITIVE_INFINITY;
     if (!this.bundle) return;
 
     this.bundle.materials.applyQuality(profile, this.currentQuality);

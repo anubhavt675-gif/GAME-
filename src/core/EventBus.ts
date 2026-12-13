@@ -35,7 +35,9 @@ export interface EngineEventMap {
       | 'toggleHeadlights'
       | 'indicatorLeft'
       | 'indicatorRight'
-      | 'toggleHazards';
+      | 'toggleHazards'
+      | 'interact'
+      | 'togglePerfPanel';
   };
   'renderer:contextlost': undefined;
   'renderer:contextrestored': undefined;
@@ -45,6 +47,8 @@ export interface EngineEventMap {
   'weather:audio': WeatherAudioEvents;
   'weather:thunder': { intensity: number };
   'loading:progress': LoadingProgress;
+  'story:dialogue': { id: string; speaker: string; role: string; text: string; durationS: number };
+  'mission:notification': { title: string; body: string; tone?: 'info' | 'success' | 'warning' };
 }
 
 type Listener<T> = (payload: T) => void;

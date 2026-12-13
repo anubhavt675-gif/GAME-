@@ -23,6 +23,7 @@ export { DEFAULT_CAMERA_SETTINGS, VEHICLE_CAMERA_ORDER };
 export interface CameraUpdateExtras {
   steerInput?: number;
   accelLoad?: number;
+  suspensionBump?: number;
   castObstacleRay?: (origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number) => number | null;
 }
 
@@ -312,6 +313,12 @@ export class CameraManager {
   ): void {
     if (this.mode === 'inspector') return;
 
+    const desiredNear = this.mode === 'cockpit' ? 0.12 : 0.25;
+    if (Math.abs(this.camera.near - desiredNear) > 0.001) {
+      this.camera.near = desiredNear;
+      this.camera.updateProjectionMatrix();
+    }
+
     const ctx: CameraUpdateContext = {
       dt,
       targetPos,
@@ -319,6 +326,7 @@ export class CameraManager {
       speedKmh,
       steerInput: extras?.steerInput,
       accelLoad: extras?.accelLoad,
+      suspensionBump: extras?.suspensionBump,
       anchor: getCameraAnchor?.(this.mode) ?? null,
       settings: this.settings,
       getGroundHeight,

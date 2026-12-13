@@ -2,7 +2,10 @@ import type * as THREE from 'three';
 import { clamp } from '@utils/math';
 import type { RoadLaneSampler, TrafficLaneId } from '@world/roads/RoadLaneSampler';
 import type { TrafficRouteGraph } from '@world/roads/TrafficRouteGraph';
-import { TRAFFIC_CATEGORY_ORDER, TRAFFIC_CATEGORY_SPECS } from './TrafficConfig';
+import {
+  ALL_SPAWNABLE_TRAFFIC_CATEGORIES,
+  TRAFFIC_CATEGORY_SPECS,
+} from './TrafficConfig';
 import type { TrafficPool } from './TrafficPool';
 import type { TrafficMissionOverrides, TrafficVehicleCategory } from './TrafficTypes';
 import type { TrafficVehicle } from './TrafficVehicle';
@@ -101,11 +104,11 @@ export class TrafficSpawner {
 
   private pickWeightedCategory(): TrafficVehicleCategory {
     let totalW = 0;
-    for (const c of TRAFFIC_CATEGORY_ORDER) {
+    for (const c of ALL_SPAWNABLE_TRAFFIC_CATEGORIES) {
       totalW += TRAFFIC_CATEGORY_SPECS[c].spawnWeight;
     }
     let roll = this.rand() * totalW;
-    for (const c of TRAFFIC_CATEGORY_ORDER) {
+    for (const c of ALL_SPAWNABLE_TRAFFIC_CATEGORIES) {
       roll -= TRAFFIC_CATEGORY_SPECS[c].spawnWeight;
       if (roll <= 0) return c;
     }

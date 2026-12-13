@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { TRAFFIC_CATEGORY_ORDER, TRAFFIC_CATEGORY_SPECS } from '@gameplay/traffic/TrafficConfig';
+import {
+  ALL_SPAWNABLE_TRAFFIC_CATEGORIES,
+  TRAFFIC_CATEGORY_SPECS,
+} from '@gameplay/traffic/TrafficConfig';
 import type { TrafficVehicleCategory } from '@gameplay/traffic/TrafficTypes';
 
 export interface TrafficSharedLightMaterials {
@@ -73,8 +76,12 @@ export class TrafficVehicleModelLoader {
   public async preloadAll(): Promise<void> {
     if (this.loadPromise) return this.loadPromise;
     this.loadPromise = Promise.all(
-      TRAFFIC_CATEGORY_ORDER.map(async (cat) => {
+      ALL_SPAWNABLE_TRAFFIC_CATEGORIES.map(async (cat) => {
         const spec = TRAFFIC_CATEGORY_SPECS[cat];
+        if (spec.modelUrl.startsWith('procedural://')) {
+          this.templates.set(cat, this.createProceduralIndianTemplate(cat));
+          return;
+        }
         try {
           const gltf = await this.loader.loadAsync(spec.modelUrl);
           this.templates.set(cat, gltf.scene);
@@ -187,6 +194,141 @@ export class TrafficVehicleModelLoader {
       this.paintMaterials.set(hex, mat);
     }
     return mat;
+  }
+
+  private createProceduralIndianTemplate(category: TrafficVehicleCategory): THREE.Group {
+    const g = new THREE.Group();
+    const paintMat = new THREE.MeshStandardMaterial({
+      name: 'BodyPaint',
+      color: TRAFFIC_CATEGORY_SPECS[category].paints[0] ?? 0x15803d,
+      roughness: 0.45,
+      metalness: 0.22,
+    });
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x1a1c20, roughness: 0.9 });
+    const darkTrim = new THREE.MeshStandardMaterial({ color: 0x262a30, roughness: 0.72 });
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0x94a3b8,
+      roughness: 0.12,
+      metalness: 0.2,
+      transparent: true,
+      opacity: 0.55,
+    });
+    const headMat = new THREE.MeshStandardMaterial({ name: 'Headlights', color: 0xfff8e2 });
+    const brakeMat = new THREE.MeshStandardMaterial({ name: 'BrakeLights', color: 0x991b1b });
+
+    const makeWheel = (name: string, r: number, w: number, x: number, y: number, z: number) => {
+      const geo = new THREE.CylinderGeometry(r, r, w, 12);
+      geo.rotateZ(Math.PI * 0.5);
+      const m = new THREE.Mesh(geo, tireMat);
+      m.name = name;
+      m.position.set(x, y, z);
+      g.add(m);
+    };
+
+    if (category === 'auto_rickshaw') {
+      // Iconic Indian Green & Yellow 3-Wheeler Auto-Rickshaw
+      const yellowTop = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.55 });
+      const lower = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.58, 2.35), paintMat);
+      lower.position.set(0, 0.52, 0.05);
+      g.add(lower);
+
+      const canopy = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.78, 1.95), yellowTop);
+      canopy.position.set(0, 1.24, 0.2);
+      g.add(canopy);
+
+      const frontNose = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.75, 0.45), paintMat);
+      frontNose.position.set(0, 0.62, -1.08);
+      g.add(frontNose);
+
+      const windshield = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.46, 0.06), glassMat);
+      windshield.position.set(0, 1.18, -0.84);
+      g.add(windshield);
+
+      const hl = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.06, 10), headMat);
+      hl.rotation.x = Math.PI * 0.5;
+      hl.position.set(0, 0.68, -1.32);
+      g.add(hl);
+
+      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.12, 0.05), brakeMat);
+      tl.position.set(0, 0.58, 1.24);
+      g.add(tl);
+
+      makeWheel('Wheel_FL', 0.22, 0.14, 0, 0.22, -0.96);
+      makeWheel('Wheel_RL', 0.22, 0.14, -0.56, 0.22, 0.82);
+      makeWheel('Wheel_RR', 0.22, 0.14, 0.56, 0.22, 0.82);
+      return g;
+    }
+
+    if (category === 'motorcycle') {
+      // Indian Commuter Motorcycle + Rider
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.42, 1.25), paintMat);
+      frame.position.set(0, 0.68, 0.02);
+      g.add(frame);
+
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.12, 0.72), darkTrim);
+      seat.position.set(0, 0.88, 0.22);
+      g.add(seat);
+
+      const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.72, 6), darkTrim);
+      handle.rotation.z = Math.PI * 0.5;
+      handle.position.set(0, 0.98, -0.42);
+      g.add(handle);
+
+      // Rider torso + helmet
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.52, 0.26), darkTrim);
+      torso.position.set(0, 1.18, 0.12);
+      torso.rotation.x = 0.2;
+      g.add(torso);
+      const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), paintMat);
+      helmet.position.set(0, 1.54, 0.04);
+      g.add(helmet);
+
+      const hl = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), headMat);
+      hl.position.set(0, 0.92, -0.62);
+      g.add(hl);
+      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 0.05), brakeMat);
+      tl.position.set(0, 0.84, 0.72);
+      g.add(tl);
+
+      makeWheel('Wheel_FL', 0.29, 0.1, 0, 0.29, -0.66);
+      makeWheel('Wheel_RL', 0.29, 0.12, 0, 0.29, 0.64);
+      return g;
+    }
+
+    // Agricultural Indian Tractor (tall hood, exhaust stack, huge rear tyres)
+    const hood = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.76, 1.95), paintMat);
+    hood.position.set(0, 1.15, -0.45);
+    g.add(hood);
+
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.45, 2.8), darkTrim);
+    chassis.position.set(0, 0.65, 0.05);
+    g.add(chassis);
+
+    const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 1.05, 8), darkTrim);
+    exhaust.position.set(0.42, 1.82, -0.62);
+    g.add(exhaust);
+
+    const canopyTop = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.09, 1.45), paintMat);
+    canopyTop.position.set(0, 2.26, 0.65);
+    g.add(canopyTop);
+    for (const px of [-0.62, 0.62]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.25, 6), darkTrim);
+      post.position.set(px, 1.62, 1.15);
+      g.add(post);
+    }
+
+    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.16, 0.08), headMat);
+    hl.position.set(0, 1.12, -1.44);
+    g.add(hl);
+    const tl = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.14, 0.08), brakeMat);
+    tl.position.set(0, 1.05, 1.42);
+    g.add(tl);
+
+    makeWheel('Wheel_FL', 0.38, 0.22, -0.78, 0.38, -1.1);
+    makeWheel('Wheel_FR', 0.38, 0.22, 0.78, 0.38, -1.1);
+    makeWheel('Wheel_RL', 0.68, 0.38, -0.86, 0.68, 0.78);
+    makeWheel('Wheel_RR', 0.68, 0.38, 0.86, 0.68, 0.78);
+    return g;
   }
 
   private createFallbackTemplate(category: TrafficVehicleCategory): THREE.Group {

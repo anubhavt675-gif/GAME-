@@ -22,6 +22,9 @@ export class PerformanceManager {
   private roadMs = 0;
   private vegetationMs = 0;
   private renderMs = 0;
+  private fpsSum = 0;
+  private fpsSamples = 0;
+  private rollingAvgFps = 60;
 
   private static readonly LOW_FPS_THRESHOLD = 28;
   private static readonly HIGH_FPS_THRESHOLD = 57;
@@ -95,7 +98,25 @@ export class PerformanceManager {
     return this.adaptiveRenderScale;
   }
 
+  public getAverageFps(): number {
+    return Math.round(this.rollingAvgFps);
+  }
+
+  public isAutoAdaptive(): boolean {
+    return this.qualityManager.isAutoAdaptive() && !this.qualityManager.isManualOverride();
+  }
+
   public update(dt: number, currentFps: number): PerformanceAdjustment {
+    if (Number.isFinite(currentFps) && currentFps > 0 && currentFps <= 240) {
+      if (this.fpsSamples < 120) {
+        this.fpsSum += currentFps;
+        this.fpsSamples++;
+        this.rollingAvgFps = this.fpsSum / this.fpsSamples;
+      } else {
+        this.rollingAvgFps = this.rollingAvgFps * 0.96 + currentFps * 0.04;
+      }
+    }
+
     this.lastAdjustment.renderScaleChanged = false;
     this.lastAdjustment.newRenderScale = this.adaptiveRenderScale;
     this.lastAdjustment.presetChanged = null;

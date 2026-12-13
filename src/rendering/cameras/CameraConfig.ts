@@ -44,6 +44,7 @@ export interface CameraUpdateContext {
   speedKmh: number;
   steerInput?: number;
   accelLoad?: number;
+  suspensionBump?: number;
   anchor: CameraAnchorPose | null;
   settings: CameraSettings;
   getGroundHeight?: (x: number, z: number) => number;

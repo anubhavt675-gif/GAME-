@@ -1,7 +1,8 @@
+import { memo } from 'react';
 import type { RouteMinimapData } from '@core/GameEngine';
-import { QUALITY_PRESET_ORDER } from '@optimization/QualityManager';
+import type { ActiveMissionSnapshot } from '@gameplay/missions';
+import { formatInr } from '@gameplay/story/StoryData';
 import type { CameraMode, EngineTelemetry } from '@/types/engine';
-import type { QualityPreset } from '@/types/graphics';
 import { FuelIndicator } from './FuelIndicator';
 import { GearIndicator } from './GearIndicator';
 import { RouteMinimap } from './RouteMinimap';
@@ -11,11 +12,12 @@ import { VehicleIndicators } from './VehicleIndicators';
 
 interface DrivingHUDProps {
   telemetry: EngineTelemetry;
+  mission: ActiveMissionSnapshot | null;
+  moneyInr: number;
   routeData: RouteMinimapData | null;
   hudVisible: boolean;
   cockpitMinimalHud: boolean;
-  showDevStats: boolean;
-  showPhysicsDebug: boolean;
+  showPerfPanel: boolean;
   isFullscreen: boolean;
   fullscreenSupported: boolean;
   isCompactViewport: boolean;
@@ -26,12 +28,13 @@ interface DrivingHUDProps {
   onToggleWipers: () => void;
   onToggleHeadlights: () => void;
   onTriggerHorn: () => void;
+  onStartEngine: () => void;
+  onInteract: () => void;
+  onOpenGarage: () => void;
+  onOpenContracts: () => void;
   onToggleHudVisible: () => void;
-  onToggleDevStats: () => void;
+  onTogglePerfPanel: () => void;
   onToggleInspector: () => void;
-  onTogglePhysicsDebug: () => void;
-  onTogglePhysicsTestMode: () => void;
-  onSelectQuality: (preset: QualityPreset) => void;
   onToggleFullscreen: () => void;
 }
 
@@ -55,13 +58,14 @@ const QUICK_CAMERA_OPTIONS: Array<{ mode: Exclude<CameraMode, 'inspector'>; labe
   { mode: 'reverse', label: '6 · Reverse' },
 ];
 
-export function DrivingHUD({
+export const DrivingHUD = memo(function DrivingHUD({
   telemetry,
+  mission,
+  moneyInr,
   routeData,
   hudVisible,
   cockpitMinimalHud,
-  showDevStats,
-  showPhysicsDebug,
+  showPerfPanel,
   isFullscreen,
   fullscreenSupported,
   isCompactViewport,
@@ -72,12 +76,13 @@ export function DrivingHUD({
   onToggleWipers,
   onToggleHeadlights,
   onTriggerHorn,
+  onStartEngine,
+  onInteract,
+  onOpenGarage,
+  onOpenContracts,
   onToggleHudVisible,
-  onToggleDevStats,
+  onTogglePerfPanel,
   onToggleInspector,
-  onTogglePhysicsDebug,
-  onTogglePhysicsTestMode,
-  onSelectQuality,
   onToggleFullscreen,
 }: DrivingHUDProps) {
   const veh = telemetry.vehicle;
@@ -105,93 +110,101 @@ export function DrivingHUD({
     );
   }
 
+  const remainingKm = mission ? (mission.remainingDistanceM / 1000).toFixed(2) : null;
+  const showStartEngineBtn = !veh.engineRunning;
+  const showLoadCargoBtn = mission?.phase === 'load_cargo' && telemetry.nearCargoBay;
+  const showGarageBtn = Boolean(telemetry.inGarageBay);
+
   return (
     <div className="hud-overlay">
       <div className="hud-top">
-        <div className="hud-strip" data-testid="hud-telemetry">
-          <div className="hud-metric">
-            <span className="hud-label">CAMERA</span>
-            <select
-              aria-label="Camera Mode"
-              className="hud-select"
-              data-testid="hud-camera"
-              value={telemetry.cameraMode === 'inspector' ? 'chase' : telemetry.cameraMode}
-              onChange={(e) =>
-                onSelectCameraMode(e.target.value as Exclude<CameraMode, 'inspector'>)
-              }
-            >
-              {QUICK_CAMERA_OPTIONS.map((opt) => (
-                <option key={opt.mode} value={opt.mode}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="hud-metric">
-            <span className="hud-label">ALT / SLOPE</span>
-            <span className="hud-value" data-testid="hud-altitude">
-              {telemetry.elevationM} m · {veh.slopeDeg.toFixed(1)}°
-            </span>
-          </div>
-
-          <div className="hud-metric">
-            <span className="hud-label">FPS</span>
-            <span className="hud-value" data-testid="hud-fps">
-              {telemetry.fps} ({telemetry.frameTimeMs} ms)
-            </span>
-          </div>
-
-          <div className="hud-metric">
-            <span className="hud-label">ENV / TIME</span>
-            <span className="hud-value" data-testid="hud-weather">
-              {telemetry.weather.formattedTime} · {telemetry.weather.modeLabel} ·{' '}
-              {telemetry.weather.temperatureC.toFixed(0)}°C
-            </span>
-          </div>
-
-          {showDevStats && (
-            <>
-              <div className="hud-metric">
-                <span className="hud-label">Graphics</span>
-                <select
-                  aria-label="Graphics Quality Preset"
-                  className="hud-select"
-                  value={telemetry.qualityPreset}
-                  onChange={(e) => onSelectQuality(e.target.value as QualityPreset)}
+        <div className="tlh-hud-left-stack">
+          {mission && mission.phase !== 'intro' && (
+            <div className="tlh-mission-hud" data-testid="hud-mission">
+              <div className="tlh-mission-nav-arrow" title="Navigation Direction">
+                <svg
+                  width="24"
+                  height="24"
+                  viewBox="0 0 24 24"
+                  style={{
+                    transform: `rotate(${mission.navBearingDeg}deg)`,
+                    transition: 'transform 160ms ease-out',
+                  }}
                 >
-                  {QUALITY_PRESET_ORDER.map((preset) => (
-                    <option key={preset} value={preset}>
-                      {preset} ({Math.round(telemetry.renderScale * 100)}%)
-                    </option>
-                  ))}
-                </select>
+                  <path d="M12 2L19 20L12 16L5 20L12 2Z" fill="#f59e0b" />
+                </svg>
               </div>
-
-              <div className="hud-metric">
-                <span className="hud-label">Physics</span>
-                <span className="hud-value" data-testid="hud-physics">
-                  {telemetry.physicsStatus.toUpperCase()} · {telemetry.physicsStepHz}Hz
-                </span>
+              <div className="tlh-mission-body">
+                <div className="tlh-mission-head">
+                  <span className="tlh-mission-badge">{mission.statusLabel}</span>
+                  <span className="tlh-mission-dist">
+                    {mission.phase === 'en_route' || mission.phase === 'park_delivery'
+                      ? `${remainingKm} km left`
+                      : `Ch.${mission.chapter}`}
+                  </span>
+                </div>
+                <div className="tlh-mission-title">{mission.title}</div>
+                <div className="tlh-mission-step">{mission.currentInstruction}</div>
               </div>
-
-              <div className="hud-metric">
-                <span className="hud-label">Scene</span>
-                <span className="hud-value">
-                  {telemetry.drawCalls} DC · {telemetry.triangles.toLocaleString()} TRI
-                  {telemetry.mirrorsActive ? ` · MIR ${telemetry.mirrorFpsHz}Hz` : ''}
-                </span>
-              </div>
-            </>
+            </div>
           )}
+
+          <div className="hud-strip" data-testid="hud-telemetry">
+            <div className="hud-metric">
+              <span className="hud-label">BALANCE</span>
+              <span className="hud-value" style={{ color: '#facc15' }}>
+                {formatInr(moneyInr)}
+              </span>
+            </div>
+
+            <div className="hud-metric">
+              <span className="hud-label">TIME / WEATHER</span>
+              <span className="hud-value" data-testid="hud-weather">
+                {telemetry.weather.formattedTime} · {telemetry.weather.modeLabel} ·{' '}
+                {telemetry.weather.temperatureC.toFixed(0)}°C
+              </span>
+            </div>
+
+            <div className="hud-metric">
+              <span className="hud-label">CAMERA</span>
+              <select
+                aria-label="Camera Mode"
+                className="hud-select"
+                data-testid="hud-camera"
+                value={telemetry.cameraMode === 'inspector' ? 'chase' : telemetry.cameraMode}
+                onChange={(e) =>
+                  onSelectCameraMode(e.target.value as Exclude<CameraMode, 'inspector'>)
+                }
+              >
+                {QUICK_CAMERA_OPTIONS.map((opt) => (
+                  <option key={opt.mode} value={opt.mode}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="hud-metric">
+              <span className="hud-label">FPS</span>
+              <span className="hud-value" data-testid="hud-fps">
+                {telemetry.fps} ({telemetry.frameTimeMs} ms)
+              </span>
+            </div>
+          </div>
         </div>
 
         <div className="hud-actions">
+          <button type="button" className="hud-btn" onClick={onOpenContracts}>
+            Contracts
+          </button>
+          <button type="button" className="hud-btn" onClick={onOpenGarage}>
+            Garage
+          </button>
           <button
             type="button"
             className="hud-btn"
             onClick={onCycleCamera}
-            title="Cycle Camera (C) / Reset Look (X)"
+            title="Cycle Camera (C)"
           >
             Cam: {CAMERA_SHORT_LABELS[telemetry.cameraMode]} [C]
           </button>
@@ -199,7 +212,7 @@ export function DrivingHUD({
             type="button"
             className={`hud-btn ${telemetry.headlightsOn ? 'hud-btn--active' : ''}`}
             onClick={onToggleHeadlights}
-            title="Cycle Headlights Off / Low / High (L)"
+            title="Cycle Headlights (L)"
           >
             Lights [{telemetry.headlightMode.toUpperCase()}]
           </button>
@@ -207,7 +220,7 @@ export function DrivingHUD({
             type="button"
             className={`hud-btn ${telemetry.wiperMode !== 'off' ? 'hud-btn--active' : ''}`}
             onClick={onToggleWipers}
-            title="Cycle Wipers Off / Int / Slow / Fast (V)"
+            title="Cycle Wipers (V)"
           >
             Wipers [
             {telemetry.wiperMode === 'intermittent' ? 'INT' : telemetry.wiperMode.toUpperCase()}]
@@ -217,38 +230,21 @@ export function DrivingHUD({
           </button>
           <button
             type="button"
-            className={`hud-btn ${showDevStats ? 'hud-btn--active' : ''}`}
-            onClick={onToggleDevStats}
-            title="Toggle Detailed Perf & Engine Stats"
+            className={`hud-btn ${showPerfPanel ? 'hud-btn--active' : ''}`}
+            onClick={onTogglePerfPanel}
+            title="Toggle Developer Performance Panel (F8)"
+            data-testid="hud-perf-btn"
           >
-            Stats
+            Perf [F8]
           </button>
           <button
             type="button"
             className={`hud-btn ${telemetry.inspectorMode ? 'hud-btn--active' : ''}`}
             onClick={onToggleInspector}
-            title="Toggle Terrain & Physics Inspector (I)"
+            title="Inspector (I)"
           >
-            Inspect [I]
+            Inspect
           </button>
-          {showDevStats && (
-            <>
-              <button
-                type="button"
-                className={`hud-btn ${telemetry.physicsTestMode ? 'hud-btn--active' : ''}`}
-                onClick={onTogglePhysicsTestMode}
-              >
-                {telemetry.physicsTestMode ? 'Exit Test' : 'Test Track'}
-              </button>
-              <button
-                type="button"
-                className={`hud-btn ${showPhysicsDebug ? 'hud-btn--active' : ''}`}
-                onClick={onTogglePhysicsDebug}
-              >
-                Debug [F3]
-              </button>
-            </>
-          )}
           <button type="button" className="hud-btn" onClick={onResetVehicle} title="Reset (R)">
             Reset [R]
           </button>
@@ -266,6 +262,36 @@ export function DrivingHUD({
         </div>
       </div>
 
+      {(showStartEngineBtn || showLoadCargoBtn || showGarageBtn || mission?.actionPrompt) && (
+        <div className="tlh-action-prompt-bar">
+          {showStartEngineBtn ? (
+            <button
+              type="button"
+              className="tlh-prompt-btn"
+              onClick={onStartEngine}
+              data-testid="hud-start-engine-btn"
+            >
+              IGNITION OFF · Click or Press [E] to Start Truck Engine
+            </button>
+          ) : showLoadCargoBtn ? (
+            <button
+              type="button"
+              className="tlh-prompt-btn tlh-prompt-btn--green"
+              onClick={onInteract}
+              data-testid="hud-load-cargo-btn"
+            >
+              WAREHOUSE LOADING BAY · Press [F] to Load {mission?.cargoName}
+            </button>
+          ) : showGarageBtn ? (
+            <button type="button" className="tlh-prompt-btn" onClick={onOpenGarage}>
+              SHARMA GARAGE BAY · Press [F] for Repairs, Diesel &amp; Upgrades
+            </button>
+          ) : mission?.actionPrompt ? (
+            <div className="tlh-prompt-pill">{mission.actionPrompt}</div>
+          ) : null}
+        </div>
+      )}
+
       <div className="hud-bottom">
         {!isCompactViewport && (
           <RouteMinimap
@@ -276,6 +302,8 @@ export function DrivingHUD({
             roadDistanceM={telemetry.roadDistanceM}
             elevationM={telemetry.elevationM}
             onRoad={telemetry.onRoad}
+            destinationPos={mission?.destinationPos ?? null}
+            destinationLabel={mission?.destinationLabel}
           />
         )}
 
@@ -283,7 +311,8 @@ export function DrivingHUD({
           <div className="hud-cockpit-strip" data-testid="hud-speedometer">
             <span className="hud-cockpit-badge">
               RHD COCKPIT · <strong data-testid="hud-speed">{speedDisplay}</strong> KM/H · GEAR{' '}
-              <strong data-testid="hud-gear">{veh.gearLabel}</strong>
+              <strong data-testid="hud-gear">{veh.gearLabel}</strong> · FUEL{' '}
+              <strong>{Math.round(veh.fuelPct)}%</strong>
             </span>
             <VehicleIndicators
               engineRunning={veh.engineRunning}
@@ -342,10 +371,10 @@ export function DrivingHUD({
 
       {!isCompactViewport && (
         <div className="hud-hints-bar">
-          C: Cam · 1–6: Views · Drag: Look/Orbit · X: Recenter · V: Wipers · G: Horn · L: Lights · [
-          / ] / H: Signals
+          E: Engine · F: Load/Service · WASD: Drive · Space: Brake · C: Cam · L: Lights · V: Wipers
+          · G: Horn · F8: Perf Panel
         </div>
       )}
     </div>
   );
-}
+});

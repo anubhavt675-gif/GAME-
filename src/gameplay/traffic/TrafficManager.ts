@@ -56,6 +56,7 @@ export class TrafficManager {
   private activePhysicsCount = 0;
   private activeAudioCount = 0;
   private laneValid = true;
+  private frameCounter = 0;
 
   private readonly behaviorCache: Array<{
     id: string;
@@ -146,7 +147,20 @@ export class TrafficManager {
     const dt = Math.min(Math.max(params.dt, 0.001), TRAFFIC_SIM_CONSTANTS.maxStepDt);
     this.elapsedS += dt;
 
-    const budget = TrafficDensityManager.resolveBudget(this.settings, this.missionOverrides);
+    const rawBudget = TrafficDensityManager.resolveBudget(this.settings, this.missionOverrides);
+    const presetMaxCap =
+      this.qualityProfile.preset === 'LOW'
+        ? 5
+        : this.qualityProfile.preset === 'MEDIUM'
+          ? 9
+          : this.qualityProfile.preset === 'HIGH'
+            ? 15
+            : rawBudget.maxActive;
+    const budget = {
+      ...rawBudget,
+      maxActive: Math.min(rawBudget.maxActive, presetMaxCap),
+    };
+    this.frameCounter++;
     const weatherMod = TrafficWeatherIntegration.computeModifiers(
       params.weather,
       this.missionOverrides?.weatherCautionScale ?? 1.0,
@@ -295,17 +309,19 @@ export class TrafficManager {
       const camDist = v.position.distanceTo(params.cameraPos);
       v.distToCameraM = camDist;
 
-      // LOD proxy beyond cutoff distance (unless HIGH/ULTRA forces detail farther out)
-      const lodCutoff =
-        this.settings.vehicleDetail === 'LOW'
-          ? 82
-          : this.settings.vehicleDetail === 'MEDIUM'
-            ? 125
-            : 185;
-      v.syncLod(camDist > lodCutoff);
+      // Skip LOD & lighting work for distant vehicles (>200m) on odd frames to save CPU
+      if (camDist <= 200 || this.frameCounter % 2 === 0) {
+        const lodCutoff =
+          this.settings.vehicleDetail === 'LOW' || this.qualityProfile.preset === 'LOW'
+            ? 72
+            : this.settings.vehicleDetail === 'MEDIUM' || this.qualityProfile.preset === 'MEDIUM'
+              ? 115
+              : 175;
+        v.syncLod(camDist > lodCutoff);
 
-      if (v.shouldUpdateLighting(headlightsOn)) {
-        this.lighting.applyRigMaterials(v.rig, headlightsOn, v.braking);
+        if (v.shouldUpdateLighting(headlightsOn)) {
+          this.lighting.applyRigMaterials(v.rig, headlightsOn, v.braking);
+        }
       }
 
       // Kinematic collider enabled solely near player bubble
@@ -352,7 +368,20 @@ export class TrafficManager {
   }
 
   public getDiagnostics(): TrafficDiagnosticsSnapshot {
-    const budget = TrafficDensityManager.resolveBudget(this.settings, this.missionOverrides);
+    const rawBudget = TrafficDensityManager.resolveBudget(this.settings, this.missionOverrides);
+    const presetMaxCap =
+      this.qualityProfile.preset === 'LOW'
+        ? 5
+        : this.qualityProfile.preset === 'MEDIUM'
+          ? 9
+          : this.qualityProfile.preset === 'HIGH'
+            ? 15
+            : rawBudget.maxActive;
+    const budget = {
+      ...rawBudget,
+      maxActive: Math.min(rawBudget.maxActive, presetMaxCap),
+    };
+    this.frameCounter++;
     const stateBreakdown: Record<TrafficAIState, number> = {
       SPAWNING: 0,
       CRUISING: 0,

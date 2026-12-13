@@ -89,12 +89,12 @@ export class TruckLighting {
     // Single lightweight non-shadow-casting forward headlight fill beam for HIGH/ULTRA
     this.beamTarget = new THREE.Object3D();
     this.beamTarget.name = 'TruckHeadlightTarget';
-    this.beamTarget.position.set(0, -0.35 + visualOffsetY, -34);
+    this.beamTarget.position.set(0, 0.35 + visualOffsetY, -28);
 
-    this.forwardBeam = new THREE.SpotLight(0xfff0cc, 0, 88, Math.PI * 0.25, 0.58, 0.72);
+    this.forwardBeam = new THREE.SpotLight(0xffe8bd, 0, 42, Math.PI * 0.24, 0.65, 1.4);
     this.forwardBeam.name = 'TruckHeadlightFill';
     this.forwardBeam.castShadow = false;
-    this.forwardBeam.position.set(0, 1.32 + visualOffsetY, -4.15);
+    this.forwardBeam.position.set(0, 1.25 + visualOffsetY, -4.05);
     this.forwardBeam.target = this.beamTarget;
 
     rigRoot.parent?.add(this.beamTarget);
@@ -123,13 +123,13 @@ export class TruckLighting {
     }
     const baseScale = this.qualityPresetAllowsStrongBeam ? 1.0 : 0.45;
     if (this.headlightMode === 'high') {
-      this.forwardBeam.intensity = 52.0 * baseScale;
-      this.forwardBeam.distance = this.qualityPresetAllowsStrongBeam ? 115 : 64;
-      this.forwardBeam.angle = Math.PI * 0.21;
+      this.forwardBeam.intensity = 15.5 * baseScale;
+      this.forwardBeam.distance = this.qualityPresetAllowsStrongBeam ? 86 : 48;
+      this.forwardBeam.angle = Math.PI * 0.2;
     } else {
-      this.forwardBeam.intensity = 28.0 * baseScale;
-      this.forwardBeam.distance = this.qualityPresetAllowsStrongBeam ? 72 : 44;
-      this.forwardBeam.angle = Math.PI * 0.26;
+      this.forwardBeam.intensity = 9.0 * baseScale;
+      this.forwardBeam.distance = this.qualityPresetAllowsStrongBeam ? 54 : 34;
+      this.forwardBeam.angle = Math.PI * 0.25;
     }
   }
 

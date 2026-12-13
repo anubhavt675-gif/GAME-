@@ -21,7 +21,14 @@ import { DEFAULT_MIRROR_SETTINGS, type MirrorSettings } from '@vehicles/interior
 import { DEFAULT_WEATHER_PREFERENCES } from '@world/weather/WeatherConfig';
 import type { WeatherPreferences } from '@world/weather/WeatherTypes';
 
-export type ActiveModal = 'none' | 'settings' | 'controls' | 'credits';
+export type ActiveModal =
+  | 'none'
+  | 'settings'
+  | 'controls'
+  | 'credits'
+  | 'contracts'
+  | 'garage'
+  | 'chapters';
 
 interface GameStoreState {
   // Low-frequency runtime status
@@ -31,6 +38,7 @@ interface GameStoreState {
   error: EngineError | null;
   contextLost: boolean;
   hasSavedSession: boolean;
+  startWithIntro: boolean;
   activeModal: ActiveModal;
   missionState: MissionState | null;
 
@@ -41,6 +49,7 @@ interface GameStoreState {
   audio: AudioSettings;
   keyBindings: KeyBindings;
   showPhysicsDebug: boolean;
+  showPerfPanel: boolean;
   drivingOptions: TruckDrivingOptions;
   cargoPreset: CargoPresetId;
   cameraSettings: CameraSettings;
@@ -68,6 +77,9 @@ interface GameStoreState {
   setKeyBindings: (bindings: KeyBindings) => void;
   resetKeyBindings: () => void;
   setShowPhysicsDebug: (enabled: boolean) => void;
+  setShowPerfPanel: (enabled: boolean) => void;
+  setHasSavedSession: (hasSave: boolean) => void;
+  setStartWithIntro: (withIntro: boolean) => void;
   setDrivingOptions: (patch: Partial<TruckDrivingOptions>) => void;
   setCargoPreset: (preset: CargoPresetId) => void;
   setCameraSettings: (patch: Partial<CameraSettings>) => void;
@@ -93,6 +105,7 @@ export const useGameStore = create<GameStoreState>()(
       error: null,
       contextLost: false,
       hasSavedSession: false,
+      startWithIntro: false,
       activeModal: 'none',
       missionState: null,
 
@@ -102,6 +115,7 @@ export const useGameStore = create<GameStoreState>()(
       audio: { ...DEFAULT_AUDIO_SETTINGS },
       keyBindings: DEFAULT_KEY_BINDINGS,
       showPhysicsDebug: false,
+      showPerfPanel: false,
       drivingOptions: DEFAULT_DRIVING_OPTIONS,
       cargoPreset: 'empty',
       cameraSettings: { ...DEFAULT_CAMERA_SETTINGS },
@@ -197,6 +211,9 @@ export const useGameStore = create<GameStoreState>()(
       resetKeyBindings: () => set({ keyBindings: DEFAULT_KEY_BINDINGS }),
 
       setShowPhysicsDebug: (showPhysicsDebug) => set({ showPhysicsDebug }),
+      setShowPerfPanel: (showPerfPanel) => set({ showPerfPanel }),
+      setHasSavedSession: (hasSavedSession) => set({ hasSavedSession }),
+      setStartWithIntro: (startWithIntro) => set({ startWithIntro }),
 
       setDrivingOptions: (patch) =>
         set((state) => ({

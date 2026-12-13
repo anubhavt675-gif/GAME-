@@ -4,6 +4,7 @@ import type { QualityProfile } from '@/types/graphics';
 import type { RoadSampler } from '@world/roads/RoadSampler';
 import { DEFAULT_ROAD_CONFIG } from '@world/roads/RoadConfig';
 import type { TerrainSampler } from '@world/terrain/TerrainSampler';
+import { buildIndianRoadsideProps, type IndianRoadsideBundle } from './IndianRoadsideProps';
 
 export interface BuildingPlacement {
   id: string;
@@ -63,6 +64,7 @@ export class HimalayanStructuresManager implements IStructureManager {
   private readonly lanternMaterials = new Set<THREE.MeshStandardMaterial>();
   private readonly nightLights: THREE.PointLight[] = [];
   private utilityPoleMesh: THREE.InstancedMesh | null = null;
+  private indianProps: IndianRoadsideBundle | null = null;
 
   private resourceManager: ResourceManager | null = null;
   private lastCamPos = new THREE.Vector3(Number.POSITIVE_INFINITY, 0, 0);
@@ -210,6 +212,19 @@ export class HimalayanStructuresManager implements IStructureManager {
 
     await Promise.all(placements);
     await this.buildUtilityPoles(resourceManager, terrainSampler, roadSampler, profile);
+
+    this.indianProps = buildIndianRoadsideProps(
+      terrainSampler,
+      roadSampler,
+      profile.shadowsEnabled && profile.preset !== 'LOW',
+    );
+    for (const s of this.indianProps.structures) {
+      this.group.add(s.root);
+      this.structures.push(s);
+    }
+    for (const ez of this.indianProps.exclusionZones) {
+      this.exclusionZones.push(ez);
+    }
 
     scene.add(this.group);
     this.update(roadSampler.getRoadPositionAt(24));
@@ -413,6 +428,8 @@ export class HimalayanStructuresManager implements IStructureManager {
     this.lanternMaterials.clear();
     for (const l of this.nightLights) l.dispose();
     this.nightLights.length = 0;
+    this.indianProps?.dispose();
+    this.indianProps = null;
     this.utilityPolePool.length = 0;
     this.utilityPoleMesh = null;
   }

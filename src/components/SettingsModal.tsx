@@ -1,6 +1,6 @@
 import { getSharedAudioManager } from '@audio/AudioManager';
 import { TRAFFIC_DENSITY_ORDER } from '@gameplay/traffic/TrafficConfig';
-import { QUALITY_PRESET_ORDER, QUALITY_PROFILES } from '@optimization/QualityManager';
+import { QUALITY_PROFILES } from '@optimization/QualityManager';
 import { CARGO_PRESETS, type CargoPresetId } from '@physics/vehicle/VehiclePhysicsConfig';
 import { useGameStore } from '@stores/useGameStore';
 import type { QualityPreset } from '@/types/graphics';
@@ -21,6 +21,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
   const autoQuality = useGameStore((s) => s.autoQuality);
   const audio = useGameStore((s) => s.audio);
   const showPhysicsDebug = useGameStore((s) => s.showPhysicsDebug);
+  const showPerfPanel = useGameStore((s) => s.showPerfPanel);
   const drivingOptions = useGameStore((s) => s.drivingOptions);
   const cargoPreset = useGameStore((s) => s.cargoPreset);
   const cameraSettings = useGameStore((s) => s.cameraSettings);
@@ -37,6 +38,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
   const setAutoQuality = useGameStore((s) => s.setAutoQuality);
   const setAudioSettings = useGameStore((s) => s.setAudioSettings);
   const setShowPhysicsDebug = useGameStore((s) => s.setShowPhysicsDebug);
+  const setShowPerfPanel = useGameStore((s) => s.setShowPerfPanel);
   const setDrivingOptions = useGameStore((s) => s.setDrivingOptions);
   const setCargoPreset = useGameStore((s) => s.setCargoPreset);
   const setCameraSettings = useGameStore((s) => s.setCameraSettings);
@@ -50,8 +52,15 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
   const setTrafficSettings = useGameStore((s) => s.setTrafficSettings);
 
   const handleSelectPreset = (preset: QualityPreset): void => {
+    setAutoQuality(false);
     setQualityPreset(preset, true);
   };
+
+  const handleSelectAuto = (): void => {
+    setAutoQuality(true);
+  };
+
+  const primaryPresets: readonly QualityPreset[] = ['LOW', 'MEDIUM', 'HIGH'];
 
   return (
     <div className="overlay-backdrop" role="dialog" aria-modal="true" aria-label="Settings">
@@ -67,15 +76,22 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
           <div className="form-label-row">
             <span>Graphics Quality Preset</span>
             <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
-              {QUALITY_PROFILES[qualityPreset].label}
+              {autoQuality ? `AUTO · ${qualityPreset}` : QUALITY_PROFILES[qualityPreset].label}
             </span>
           </div>
           <div className="preset-grid">
-            {QUALITY_PRESET_ORDER.map((preset) => (
+            <button
+              type="button"
+              className={`preset-btn ${autoQuality ? 'preset-btn--active' : ''}`}
+              onClick={handleSelectAuto}
+            >
+              AUTO
+            </button>
+            {primaryPresets.map((preset) => (
               <button
                 key={preset}
                 type="button"
-                className={`preset-btn ${qualityPreset === preset ? 'preset-btn--active' : ''}`}
+                className={`preset-btn ${!autoQuality && qualityPreset === preset ? 'preset-btn--active' : ''}`}
                 onClick={() => handleSelectPreset(preset)}
               >
                 {preset}
@@ -85,13 +101,13 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
         </div>
 
         <div className="toggle-row">
-          <span>Auto-Adaptive Performance Scaling</span>
+          <span>Developer Performance Panel [F8]</span>
           <button
             type="button"
-            className={`key-cap-btn ${autoQuality ? 'key-cap-btn--listening' : ''}`}
-            onClick={() => setAutoQuality(!autoQuality)}
+            className={`key-cap-btn ${showPerfPanel ? 'key-cap-btn--listening' : ''}`}
+            onClick={() => setShowPerfPanel(!showPerfPanel)}
           >
-            {autoQuality ? 'ON' : 'OFF'}
+            {showPerfPanel ? 'ON' : 'OFF'}
           </button>
         </div>
 
@@ -354,8 +370,8 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
             </div>
             <input
               type="range"
-              min={50}
-              max={80}
+              min={45}
+              max={75}
               step={1}
               value={cameraSettings.fov}
               onChange={(e) => setCameraSettings({ fov: Number(e.target.value) })}

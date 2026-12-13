@@ -10,11 +10,13 @@ import { resolveCameraCollision } from '@rendering/cameras/CameraCollision';
 import { DEFAULT_CAMERA_SETTINGS } from '@rendering/cameras/CameraConfig';
 import { ChaseCamera } from '@rendering/cameras/ChaseCamera';
 import { CockpitCamera } from '@rendering/cameras/CockpitCamera';
+import { buildCockpitInterior } from '@vehicles/interior/CockpitInteriorBuilder';
 import { DashboardController } from '@vehicles/interior/DashboardController';
 import { MirrorSystem } from '@vehicles/interior/MirrorSystem';
 import { SteeringWheelAnimator } from '@vehicles/interior/SteeringWheelAnimator';
 import { WindshieldController } from '@vehicles/interior/WindshieldController';
 import { WiperAnimator } from '@vehicles/interior/WiperAnimator';
+import { TruckModelLoader } from '@vehicles/TruckModelLoader';
 import type { TruckLightingState } from '@vehicles/TruckConfig';
 import { RoadManager } from '@world/roads/RoadManager';
 
@@ -327,5 +329,151 @@ describe('Phase 07: Realistic Cockpit, Camera System & Driving Experience', () =
       expect(Number.isFinite(pt.x)).toBe(true);
       expect(Number.isFinite(pt.z)).toBe(true);
     }
+  });
+
+  it('builds 3D RHD procedural cockpit across LOW/MEDIUM/HIGH/ULTRA with gauges, stalks, handbrake & dual mirrors', () => {
+    for (const preset of ['LOW', 'MEDIUM', 'HIGH', 'ULTRA'] as const) {
+      const built = buildCockpitInterior(preset, 4);
+
+      expect(built.root.getObjectByName('InteriorCabin')).not.toBeNull();
+      expect(built.root.getObjectByName('SteeringWheel')).not.toBeNull();
+      expect(built.root.getObjectByName('DashInstrumentScreen')).not.toBeNull();
+      expect(built.root.getObjectByName('InfotainmentScreen')).not.toBeNull();
+      expect(built.root.getObjectByName('ClimateDisplay')).not.toBeNull();
+      expect(built.root.getObjectByName('NeedleSpeed')).not.toBeNull();
+      expect(built.root.getObjectByName('NeedleRpm')).not.toBeNull();
+      expect(built.root.getObjectByName('NeedleFuel')).not.toBeNull();
+      expect(built.root.getObjectByName('NeedleTemp')).not.toBeNull();
+      expect(built.root.getObjectByName('GearLever')).not.toBeNull();
+      expect(built.root.getObjectByName('HandbrakeLever')).not.toBeNull();
+      expect(built.root.getObjectByName('IndicatorStalk')).not.toBeNull();
+      expect(built.root.getObjectByName('WiperStalk')).not.toBeNull();
+      expect(built.root.getObjectByName('CockpitMirrorRightMain')).not.toBeNull();
+      expect(built.root.getObjectByName('CockpitMirrorRightWide')).not.toBeNull();
+      expect(built.root.getObjectByName('CockpitMirrorLeftMain')).not.toBeNull();
+      expect(built.root.getObjectByName('CockpitMirrorLeftWide')).not.toBeNull();
+      expect(built.root.getObjectByName('MirrorInteriorSurface')).not.toBeNull();
+
+      // RHD placement: steering wheel on positive +X side, clear of dashboard instrument cluster
+      expect(built.steeringWheel.position.x).toBeGreaterThan(0.4);
+      const dashScreen = built.root.getObjectByName('DashInstrumentScreen')!;
+      const wheelWorld = new THREE.Vector3();
+      const dashWorld = new THREE.Vector3();
+      built.root.updateMatrixWorld(true);
+      built.steeringWheel.getWorldPosition(wheelWorld);
+      dashScreen.getWorldPosition(dashWorld);
+      expect(wheelWorld.z).toBeGreaterThan(dashWorld.z + 0.18);
+
+      // Decorative Indian props and interior dome light scale cleanly with quality tier
+      if (preset === 'LOW') {
+        expect(built.domeLight).toBeNull();
+        expect(built.hangingDice).toBeNull();
+      } else {
+        expect(built.domeLight).not.toBeNull();
+        expect(built.hangingDice).not.toBeNull();
+      }
+
+      built.dispose();
+    }
+  });
+
+  it('animates engine temp needle, odometer trip accumulation, handbrake lever, and column stalks from live telemetry', () => {
+    const built = buildCockpitInterior('HIGH', 4);
+    const dash = new DashboardController();
+    const needleTemp = built.root.getObjectByName('NeedleTemp')!;
+
+    dash.bind(
+      {
+        screen: built.root.getObjectByName('DashInstrumentScreen') ?? null,
+        needleSpeed: built.root.getObjectByName('NeedleSpeed') ?? null,
+        needleRpm: built.root.getObjectByName('NeedleRpm') ?? null,
+        needleFuel: built.root.getObjectByName('NeedleFuel') ?? null,
+        needleTemp,
+        infotainmentScreen: built.infotainmentScreen,
+        climateDisplay: built.climateDisplay,
+        warnEngine: built.root.getObjectByName('WarnEngine') ?? null,
+        warnParkBrake: built.root.getObjectByName('WarnParkBrake') ?? null,
+        warnHeadlight: built.root.getObjectByName('WarnHeadlight') ?? null,
+        warnLeftTurn: built.root.getObjectByName('WarnLeftTurn') ?? null,
+        warnRightTurn: built.root.getObjectByName('WarnRightTurn') ?? null,
+        warnCondition: built.root.getObjectByName('WarnCondition') ?? null,
+      },
+      built.gearLever,
+      {
+        handbrakeLever: built.handbrakeLever,
+        indicatorStalk: built.indicatorStalk,
+        wiperStalk: built.wiperStalk,
+        hangingDice: built.hangingDice,
+      },
+    );
+
+    const tel = createEmptyVehicleTelemetry();
+    tel.engineRunning = true;
+    tel.speedKmh = 72;
+    tel.rpm = 1800;
+    tel.engineLoad = 0.7;
+    tel.handbrake = true;
+    tel.gear = 5;
+    tel.gearLabel = '5';
+
+    const lights: TruckLightingState = {
+      headlightsOn: true,
+      braking: false,
+      reversing: false,
+      turnSignal: 'right',
+      hazardLightsOn: false,
+      indicatorBlinkOn: true,
+    };
+
+    for (let i = 0; i < 40; i++) {
+      dash.update(0.1, tel, lights, 'fast');
+    }
+
+    expect(dash.cluster.getTripKm()).toBeGreaterThan(0.05);
+    expect(dash.cluster.getEngineTempC()).toBeGreaterThan(60);
+    expect(needleTemp.rotation.z).not.toBe(0);
+    expect(built.handbrakeLever.rotation.x).toBeGreaterThan(0.2);
+    expect(built.indicatorStalk.rotation.z).toBeLessThan(-0.1);
+    expect(built.wiperStalk.rotation.z).toBeGreaterThan(0.15);
+
+    dash.setNightFactor(1.0);
+    dash.reset();
+    expect(dash.cluster.getTripKm()).toBe(0);
+    dash.dispose();
+    built.dispose();
+  });
+
+  it('auto-fits and optionally mirrors external Sketchfab GLB interiors into RHD cabin bounds', () => {
+    const loader = new TruckModelLoader();
+    const grp = new THREE.Group();
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(10, 6, 8),
+      new THREE.MeshStandardMaterial(),
+    );
+    grp.add(mesh);
+
+    loader.normalizeExternalInterior(grp, {
+      enabled: true,
+      url: '/assets/vehicles/indian-cargo-truck/lod/cockpit_sketchfab.glb',
+      autoFitCabin: true,
+      mirrorToRhd: true,
+    });
+
+    const box = new THREE.Box3().setFromObject(grp);
+    const size = new THREE.Vector3();
+    const center = new THREE.Vector3();
+    box.getSize(size);
+    box.getCenter(center);
+
+    expect(size.x).toBeLessThanOrEqual(2.17);
+    expect(size.y).toBeLessThanOrEqual(1.41);
+    expect(size.z).toBeLessThanOrEqual(1.39);
+    expect(center.y).toBeCloseTo(2.08, 1);
+    expect(center.z).toBeCloseTo(-2.14, 1);
+    expect(grp.scale.x).toBeLessThan(0);
+    expect((mesh.material as THREE.MeshStandardMaterial).side).toBe(THREE.DoubleSide);
+
+    mesh.geometry.dispose();
+    (mesh.material as THREE.MeshStandardMaterial).dispose();
   });
 });

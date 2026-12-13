@@ -33,6 +33,15 @@
     "LOW": "/assets/vehicles/indian-cargo-truck/lod/truck_low.glb"
   },
   "interiorUrl": "/assets/vehicles/indian-cargo-truck/lod/truck_interior.glb",
+  "customInterior": {
+    "enabled": false,
+    "url": "/assets/vehicles/indian-cargo-truck/lod/cockpit_sketchfab.glb",
+    "autoFitCabin": true,
+    "mirrorToRhd": false,
+    "scale": [1, 1, 1],
+    "rotationY": 0,
+    "offset": [0, 0, 0]
+  },
   "wheelPositions": {
     "frontLeft": [
       -1.06,

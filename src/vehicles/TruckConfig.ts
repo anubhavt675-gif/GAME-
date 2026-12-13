@@ -49,6 +49,16 @@ export interface TruckCameraAnchorSpec {
   reverseLook: [number, number, number];
 }
 
+export interface CustomInteriorGlbConfig {
+  enabled: boolean;
+  url: string;
+  scale?: [number, number, number];
+  rotationY?: number;
+  offset?: [number, number, number];
+  mirrorToRhd?: boolean;
+  autoFitCabin?: boolean;
+}
+
 export interface TruckModelConfig {
   id: string;
   name: string;
@@ -56,6 +66,7 @@ export interface TruckModelConfig {
   configJsonUrl: string;
   lods: Record<TruckLodTier, string>;
   interiorUrl: string;
+  customInterior?: CustomInteriorGlbConfig;
   dimensionsM: {
     width: number;
     height: number;
@@ -190,7 +201,7 @@ export const DEFAULT_TRUCK_MODEL_CONFIG: TruckModelConfig = {
     cabin: ['Cabin', 'Cab'],
     cargo: ['CargoBody', 'Cargo', 'Bed'],
     interior: ['Interior', 'CabinInterior'],
-    steeringWheel: ['SteeringWheel', 'Steering_Wheel'],
+    steeringWheel: ['SteeringWheel', 'Steering_Wheel', 'steering', 'volant', 'wheel_steer'],
     frontLeftWheel: ['FrontLeftWheel', 'Wheel_FL', 'FL_Wheel'],
     frontRightWheel: ['FrontRightWheel', 'Wheel_FR', 'FR_Wheel'],
     middleLeftWheel: ['MiddleLeftWheel', 'Wheel_ML', 'ML_Wheel'],

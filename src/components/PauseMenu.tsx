@@ -1,25 +1,30 @@
 import { getSharedAudioManager } from '@audio/AudioManager';
-import { QUALITY_PRESET_ORDER } from '@optimization/QualityManager';
 import type { QualityPreset } from '@/types/graphics';
 
 interface PauseMenuProps {
   qualityPreset: QualityPreset;
+  autoQuality: boolean;
   showPhysicsDebug: boolean;
   onResume: () => void;
   onResetVehicle: () => void;
   onSelectQuality: (preset: QualityPreset) => void;
+  onSelectAutoQuality: () => void;
   onTogglePhysicsDebug: () => void;
   onOpenSettings: () => void;
   onOpenControls: () => void;
   onReturnToMenu: () => void;
 }
 
+const PAUSE_PRESETS: readonly QualityPreset[] = ['LOW', 'MEDIUM', 'HIGH'];
+
 export function PauseMenu({
   qualityPreset,
+  autoQuality,
   showPhysicsDebug,
   onResume,
   onResetVehicle,
   onSelectQuality,
+  onSelectAutoQuality,
   onTogglePhysicsDebug,
   onOpenSettings,
   onOpenControls,
@@ -41,14 +46,23 @@ export function PauseMenu({
         <div className="form-group">
           <div className="form-label-row">
             <span>Graphics Quality Preset</span>
-            <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>{qualityPreset}</span>
+            <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
+              {autoQuality ? `AUTO · ${qualityPreset}` : qualityPreset}
+            </span>
           </div>
           <div className="preset-grid">
-            {QUALITY_PRESET_ORDER.map((preset) => (
+            <button
+              type="button"
+              className={`preset-btn ${autoQuality ? 'preset-btn--active' : ''}`}
+              onClick={onSelectAutoQuality}
+            >
+              AUTO
+            </button>
+            {PAUSE_PRESETS.map((preset) => (
               <button
                 key={preset}
                 type="button"
-                className={`preset-btn ${qualityPreset === preset ? 'preset-btn--active' : ''}`}
+                className={`preset-btn ${!autoQuality && qualityPreset === preset ? 'preset-btn--active' : ''}`}
                 onClick={() => onSelectQuality(preset)}
               >
                 {preset}

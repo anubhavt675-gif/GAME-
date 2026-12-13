@@ -2,6 +2,17 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { type AudioManager, getSharedAudioManager } from '@audio/AudioManager';
 import { InputManager } from '@controls/InputManager';
+import {
+  MissionManager,
+  type ActiveMissionSnapshot,
+  type MissionCompletionSummary,
+} from '@gameplay/missions';
+import {
+  PAINT_LIVERIES,
+  getContractById,
+  type TruckUpgrades,
+} from '@gameplay/story/StoryData';
+import { StoryEventManager, type DialogueEntry } from '@gameplay/story/StoryEventManager';
 import { TrafficManager } from '@gameplay/traffic/TrafficManager';
 import type { TrafficSettings } from '@gameplay/traffic/TrafficTypes';
 import { LODManager } from '@optimization/LODManager';
@@ -47,6 +58,8 @@ import type { SurfaceType } from '@world/terrain/TerrainTypes';
 import { HimalayanStructuresManager } from '@world/buildings/HimalayanStructuresManager';
 import { RouteFoliageManager } from '@world/vegetation/RouteFoliageManager';
 import { VisualTestZoneManager } from '@world/vegetation/VisualTestZoneManager';
+import { DestinationLandmarks } from '@world/yard/DestinationLandmarks';
+import { SharmaTransportYard } from '@world/yard/SharmaTransportYard';
 import type { TimeOfDayPresetId } from '@world/time/TimeOfDayTypes';
 import { WeatherManager } from '@world/weather/WeatherManager';
 import type { WeatherMode, WeatherPreferences } from '@world/weather/WeatherTypes';
@@ -98,9 +111,26 @@ export interface GameEngineInitOptions {
   touchSensitivity?: number;
   weatherPreferences?: Partial<WeatherPreferences>;
   trafficSettings?: Partial<TrafficSettings>;
+  initialContractId?: string;
+  startWithIntro?: boolean;
+  initialChapter?: number;
+  initialUpgrades?: TruckUpgrades;
+  initialFuelPct?: number;
+  initialConditionPct?: number;
+  showPerfPanel?: boolean;
   onProgress?: (progress: LoadingProgress) => void;
   onReady?: () => void;
   onTelemetry?: (telemetry: EngineTelemetry) => void;
+  onMissionUpdate?: (mission: ActiveMissionSnapshot) => void;
+  onMissionCompleted?: (summary: MissionCompletionSummary) => void;
+  onStoryDialogue?: (dialogue: DialogueEntry | null) => void;
+  onMissionNotification?: (notice: {
+    title: string;
+    body: string;
+    tone?: 'info' | 'success' | 'warning';
+  }) => void;
+  onYardGarageRequested?: () => void;
+  onPerfPanelToggle?: (enabled: boolean) => void;
   onPausedChange?: (paused: boolean, reason: 'user' | 'visibility' | 'context_lost') => void;
   onError?: (error: EngineError) => void;
   onContextLossChange?: (lost: boolean) => void;
@@ -127,13 +157,16 @@ export class GameEngine {
   private readonly structures = new HimalayanStructuresManager();
   private readonly visualTestZone = new VisualTestZoneManager();
   private readonly routeFoliage = new RouteFoliageManager();
+  private readonly transportYard = new SharmaTransportYard();
+  private readonly destinationLandmarks = new DestinationLandmarks();
+  private readonly missionManager: MissionManager;
+  private readonly storyEventManager: StoryEventManager;
   private readonly weatherManager: WeatherManager;
   private readonly vehicleManager = new VehicleManager();
   private trafficManager: TrafficManager | null = null;
   private initialTrafficSettings: Partial<TrafficSettings> | undefined;
   private readonly physicsTestTrack = new PhysicsTestTrack();
   private drivingOptions: TruckDrivingOptions;
-  private cargoPreset: CargoPresetId;
   private cameraSettings: CameraSettings;
   private mirrorSettings: MirrorSettings;
   private hdriActive = false;
@@ -162,6 +195,12 @@ export class GameEngine {
   private ready = false;
   private paused = false;
   private contextLost = false;
+  private perfDebugEnabled = false;
+  private introActive = false;
+  private introAngleRad = 0;
+  private lastOdometerPos = new THREE.Vector3();
+  private hasOdometerPos = false;
+  private pendingDrivenKm = 0;
   private unsubscribers: Array<() => void> = [];
   private lastUpdateDt = 1 / 60;
   private hornUntilMs = 0;
@@ -210,7 +249,6 @@ export class GameEngine {
     this.inputManager = new InputManager(this.eventBus, options.keyBindings);
     this.physicsWorld = new PhysicsWorld(this.eventBus);
     this.drivingOptions = options.drivingOptions ?? { ...DEFAULT_DRIVING_OPTIONS };
-    this.cargoPreset = options.cargoPreset ?? 'empty';
     this.cameraSettings = options.cameraSettings
       ? { ...options.cameraSettings }
       : { ...DEFAULT_CAMERA_SETTINGS };
@@ -226,11 +264,20 @@ export class GameEngine {
     const profile = this.qualityManager.getProfile();
     this.weatherManager = new WeatherManager(profile, options.weatherPreferences);
     this.initialTrafficSettings = options.trafficSettings;
+    this.perfDebugEnabled = Boolean(options.showPerfPanel);
+    this.missionManager = new MissionManager(
+      this.eventBus,
+      options.initialContractId ?? 'ch1-first-delivery',
+    );
+    this.storyEventManager = new StoryEventManager(this.eventBus);
+    this.storyEventManager.setChapter(options.initialChapter ?? 1);
     this.telemetrySnapshot = {
       fps: 60,
+      avgFps: 60,
       frameTimeMs: 16.67,
       speedKmh: 0,
       qualityPreset: profile.preset,
+      autoQuality: options.autoQuality,
       renderScale: profile.renderScale,
       physicsStatus: 'uninitialized',
       physicsStepHz: Math.round(1 / TimeManager.FIXED_TIMESTEP),
@@ -271,6 +318,10 @@ export class GameEngine {
       roadMs: 0,
       vegetationMs: 0,
       renderMs: 0,
+      trafficActiveCount: 0,
+      memoryUsedMb: null,
+      inGarageBay: false,
+      nearCargoBay: false,
       physicsTestMode: false,
       headingDeg: 0,
       wiperMode: 'off',
@@ -424,7 +475,33 @@ export class GameEngine {
         );
       }
 
-      this.reportProgress('environment', 9, 10, 'Preparing Base Camp & spawn area...');
+      this.reportProgress('environment', 9, 10, 'Building Sharma Transport Yard & Rampur Store...');
+      this.transportYard.init(this.sceneManager.scene, profile);
+      for (const box of this.transportYard.getColliderSpecs()) {
+        this.physicsWorld.createStaticBox({
+          tag: box.tag,
+          position: box.position,
+          halfExtents: box.halfExtents,
+          rotationEuler: box.rotationEuler,
+          membershipGroup: box.tag.startsWith('surface:')
+            ? CollisionGroup.GROUND
+            : CollisionGroup.STATIC_PROP,
+          filterMask: CollisionGroup.ALL,
+        });
+      }
+
+      this.destinationLandmarks.init(this.sceneManager.scene, this.roadManager.sampler);
+      for (const box of this.destinationLandmarks.getColliderSpecs()) {
+        this.physicsWorld.createStaticBox({
+          tag: box.tag,
+          position: box.position,
+          halfExtents: box.halfExtents,
+          rotationEuler: box.rotationEuler,
+          membershipGroup: CollisionGroup.STATIC_PROP,
+          filterMask: CollisionGroup.ALL,
+        });
+      }
+
       const layout = this.sceneManager.buildBaseCampProps(
         this.terrainManager.sampler,
         profile,
@@ -454,9 +531,9 @@ export class GameEngine {
         });
       }
 
-      this.reportProgress('vehicle', 9, 10, 'Loading Indian cargo truck model...');
-      const rideClearanceY = Math.abs(INDIAN_CARGO_TRUCK_SPEC.visualOffsetY ?? -1.02) + 0.06;
-      const roadSpawn = this.roadManager.getSpawnTransform(24, rideClearanceY);
+      this.reportProgress('vehicle', 9, 10, 'Parking truck inside Sharma Transport Yard...');
+      const rideClearanceY = Math.abs(INDIAN_CARGO_TRUCK_SPEC.visualOffsetY ?? -1.02) + 0.08;
+      const yardSpawn = this.transportYard.getTruckSpawnPose(rideClearanceY);
 
       await this.vehicleManager.spawnAndLoadVehicle(
         this.physicsWorld,
@@ -465,8 +542,8 @@ export class GameEngine {
         profile,
         {
           ...INDIAN_CARGO_TRUCK_SPEC,
-          spawnPosition: roadSpawn.position,
-          spawnYawRad: roadSpawn.yawRad,
+          spawnPosition: yardSpawn.position,
+          spawnYawRad: yardSpawn.yawRad,
         },
         (ratio) => {
           if (this.disposed) return;
@@ -479,14 +556,34 @@ export class GameEngine {
         },
         {
           options: this.drivingOptions,
+          autoStartEngine: false,
           surfaceResolver: (x, z) =>
             mapTerrainSurfaceToTruckSurface(this.terrainManager.sampler.getSurfaceTypeAt(x, z)),
         },
       );
       if (this.disposed) return;
-      this.vehicleManager.setCargoPreset(this.cargoPreset);
+      this.vehicleManager.setCargoPreset('empty');
+      if (this.options.initialUpgrades) {
+        this.applyTruckUpgrades(this.options.initialUpgrades);
+      }
+      if (typeof this.options.initialFuelPct === 'number') {
+        this.vehicleManager.getActiveVehicle()?.truckPhysics.setFuelPercent(this.options.initialFuelPct);
+      }
+      if (typeof this.options.initialConditionPct === 'number') {
+        this.vehicleManager
+          .getActiveVehicle()
+          ?.truckPhysics.setConditionPercent(this.options.initialConditionPct);
+      }
       this.vehicleManager.applyMirrorSettings(this.mirrorSettings);
       this.vehicleManager.setCameraMode(this.cameraManager.getMode());
+      this.vehicleManager
+        .getActiveVehicle()
+        ?.visuals.cockpit.setRoutePoints(this.roadManager.getMinimapPath(10));
+
+      this.startContract(
+        this.options.initialContractId ?? 'ch1-first-delivery',
+        Boolean(this.options.startWithIntro),
+      );
 
       this.reportProgress('environment', 9.5, 10, 'Spawning AI Himalayan highway traffic...');
       this.trafficManager = new TrafficManager({
@@ -585,7 +682,20 @@ export class GameEngine {
           this.toggleTurnSignal('right');
         } else if (action === 'toggleHazards' && !this.paused && !this.isInspectorMode()) {
           this.toggleHazards();
+        } else if (action === 'interact' && !this.paused && !this.isInspectorMode()) {
+          this.triggerInteractAction();
+        } else if (action === 'togglePerfPanel') {
+          this.perfDebugEnabled = !this.perfDebugEnabled;
+          this.options.onPerfPanelToggle?.(this.perfDebugEnabled);
         }
+      }),
+
+      this.eventBus.on('story:dialogue', (dlg) => {
+        this.options.onStoryDialogue?.(dlg);
+      }),
+
+      this.eventBus.on('mission:notification', (notice) => {
+        this.options.onMissionNotification?.(notice);
       }),
 
       this.eventBus.on('renderer:contextlost', () => {
@@ -602,6 +712,9 @@ export class GameEngine {
 
       this.eventBus.on('physics:collision', (event) => {
         this.audioManager.handleCollision(event);
+        if (event.started) {
+          this.missionManager.applyCargoDamage(1.5);
+        }
       }),
 
       this.eventBus.on('weather:audio', (events) => {
@@ -617,7 +730,7 @@ export class GameEngine {
   private setupAndStartLoop(): void {
     this.gameLoop = new GameLoop({
       onInput: (dt) => {
-        this.inputManager.update(dt, !this.paused && !this.contextLost);
+        this.inputManager.update(dt, !this.paused && !this.contextLost && !this.introActive);
       },
 
       onFixedUpdate: (fixedDt, isFinalSubstep) => {
@@ -638,7 +751,20 @@ export class GameEngine {
         }
 
         if (this.cameraManager) {
-          if (this.cameraManager.isInspectorMode()) {
+          if (this.introActive && this.vehicleManager.getTargetTransform(this.targetPosScratch, this.targetQuatScratch)) {
+            this.introAngleRad += dt * 0.22;
+            const radius = 15.5;
+            const camX = this.targetPosScratch.x + Math.sin(this.introAngleRad) * radius;
+            const camZ = this.targetPosScratch.z + Math.cos(this.introAngleRad) * radius;
+            const camY = this.targetPosScratch.y + 5.2 + Math.sin(this.introAngleRad * 0.7) * 0.8;
+            this.cameraManager.camera.position.set(camX, camY, camZ);
+            this.cameraManager.camera.lookAt(
+              this.targetPosScratch.x,
+              this.targetPosScratch.y + 1.6,
+              this.targetPosScratch.z - 2.0,
+            );
+            this.streamFocusScratch.copy(this.targetPosScratch);
+          } else if (this.cameraManager.isInspectorMode()) {
             const camPos = this.cameraManager.camera.position;
             const groundY = this.terrainManager.sampler.getHeightAt(camPos.x, camPos.z);
             this.cameraManager.updateInspector(dt, this.inputManager.getInspectorMove(), groundY);
@@ -646,6 +772,11 @@ export class GameEngine {
           } else if (
             this.vehicleManager.getTargetTransform(this.targetPosScratch, this.targetQuatScratch)
           ) {
+            const vehTel = this.vehicleManager.getVehicleTelemetry();
+            const frontSuspAvg =
+              vehTel && vehTel.suspension.length >= 2
+                ? (vehTel.suspension[0]! + vehTel.suspension[1]!) * 0.5 - 0.5
+                : 0;
             this.cameraManager.update(
               dt,
               this.targetPosScratch,
@@ -656,9 +787,20 @@ export class GameEngine {
               {
                 steerInput: inputState.steer,
                 accelLoad: inputState.throttle - inputState.brake,
+                suspensionBump: frontSuspAvg,
                 castObstacleRay: this.castObstacleRay,
               },
             );
+            const activeVeh = this.vehicleManager.getActiveVehicle();
+            if (activeVeh && this.cameraManager.getMode() === 'cockpit') {
+              this.camFwdScratch.set(0, 0, -1).applyQuaternion(this.targetQuatScratch);
+              const headingRad = Math.atan2(-this.camFwdScratch.x, -this.camFwdScratch.z);
+              activeVeh.visuals.cockpit.setGpsPose(
+                this.targetPosScratch.x,
+                this.targetPosScratch.z,
+                headingRad,
+              );
+            }
             this.streamFocusScratch.copy(this.targetPosScratch);
           }
 
@@ -679,13 +821,15 @@ export class GameEngine {
           this.routeFoliage.update(this.cameraManager.camera.position);
           this.lastVegUpdateMs = performance.now() - tVeg0;
 
+          const altitudeM = this.terrainManager.sampler.getHeightAt(
+            this.streamFocusScratch.x,
+            this.streamFocusScratch.z,
+          );
+
           this.weatherManager.update({
             dt,
             cameraPos: this.cameraManager.camera.position,
-            altitudeM: this.terrainManager.sampler.getHeightAt(
-              this.streamFocusScratch.x,
-              this.streamFocusScratch.z,
-            ),
+            altitudeM,
             renderer: this.renderer,
             sceneManager: this.sceneManager,
             lightingManager: this.lightingManager,
@@ -709,10 +853,6 @@ export class GameEngine {
             this.vehicleManager.getVehicleTelemetry() ?? this.telemetrySnapshot.vehicle;
           const cockpitStatus = this.vehicleManager.getCockpitStatus();
           const lightState = this.vehicleManager.getLightingState();
-          const altitudeM = this.terrainManager.sampler.getHeightAt(
-            this.streamFocusScratch.x,
-            this.streamFocusScratch.z,
-          );
           const forestDensity01 =
             altitudeM >= 70 && altitudeM <= 410 ? 1 - Math.abs(altitudeM - 220) / 220 : 0.15;
           const baseDistSq =
@@ -724,6 +864,62 @@ export class GameEngine {
           this.camUpScratch.set(0, 1, 0).applyQuaternion(this.cameraManager.camera.quaternion);
 
           const curWeatherSnapshot = this.weatherManager.getTelemetrySnapshot();
+          this.transportYard.update(this.cameraManager.camera.position, curWeatherSnapshot.nightFactor);
+          this.destinationLandmarks.update(dt);
+
+          // Update mission progress & story events
+          if (this.vehicleManager.getTargetTransform(this.targetPosScratch, this.targetQuatScratch)) {
+            if (this.hasOdometerPos) {
+              const stepDistM = this.targetPosScratch.distanceTo(this.lastOdometerPos);
+              if (stepDistM > 0.02 && stepDistM < 30) {
+                this.pendingDrivenKm += stepDistM / 1000;
+              }
+            }
+            this.lastOdometerPos.copy(this.targetPosScratch);
+            this.hasOdometerPos = true;
+
+            this.headingScratch.set(0, 0, -1).applyQuaternion(this.targetQuatScratch);
+            const rawDeg =
+              (Math.atan2(this.headingScratch.x, -this.headingScratch.z) * 180) / Math.PI;
+            const headingDeg = Math.round((rawDeg + 360) % 360);
+            const nearestRoad = this.roadManager.sampler.getNearestRoadPoint(this.targetPosScratch);
+            const lookDist = Math.min(
+              this.roadManager.sampler.getRouteLength() - 10,
+              nearestRoad.distance + 65,
+            );
+            const lookPt = this.roadManager.sampler.getRoadPositionAt(lookDist);
+
+            const missionTick = this.missionManager.update({
+              dt,
+              truckPos: this.targetPosScratch,
+              truckHeadingDeg: headingDeg,
+              speedKmh: this.vehicleManager.getSpeedKmh(),
+              engineRunning: vehicleTelemetry.engineRunning,
+              fuelPct: vehicleTelemetry.fuelPct,
+              roadDistanceM: nearestRoad.distance,
+              lookAheadPoint: { x: lookPt.x, z: lookPt.z },
+            });
+            this.destinationLandmarks.setObjectiveBeacon(
+              missionTick.beaconTarget,
+              missionTick.beaconTone,
+            );
+            if (missionTick.cargoLoadedJustNow) {
+              const contract = this.missionManager.getContract();
+              this.vehicleManager.setCargoPreset(contract.cargoPreset);
+              this.audioManager.playUi('confirm');
+            }
+            if (missionTick.completedJustNow) {
+              this.audioManager.playUi('confirm');
+              this.options.onMissionCompleted?.(missionTick.completedJustNow);
+            }
+
+            const prevDlg = this.storyEventManager.getActiveDialogue();
+            this.storyEventManager.update(dt, nearestRoad.distance, curWeatherSnapshot.hour24);
+            const currDlg = this.storyEventManager.getActiveDialogue();
+            if (prevDlg && !currDlg) {
+              this.options.onStoryDialogue?.(null);
+            }
+          }
           this.trafficManager?.update({
             dt,
             paused: this.paused,
@@ -765,6 +961,7 @@ export class GameEngine {
           this.options.onQualityAutoChanged?.(adj.presetChanged);
         } else if (adj.renderScaleChanged && this.renderer) {
           this.renderer.setAdaptiveRenderScale(adj.newRenderScale);
+          this.postProcessing?.syncRenderScale();
         }
       },
 
@@ -985,7 +1182,6 @@ export class GameEngine {
   }
 
   public setCargoPreset(id: CargoPresetId): void {
-    this.cargoPreset = id;
     this.vehicleManager.setCargoPreset(id);
   }
 
@@ -1236,6 +1432,127 @@ export class GameEngine {
     }
   }
 
+  public startContract(contractId: string, withIntro = false): void {
+    const contract = getContractById(contractId);
+    const destZone = this.destinationLandmarks.getDestinationZone(contract.destinationId);
+    const fallbackDest = this.roadManager.sampler.getRoadPositionAt(
+      Math.min(contract.destinationRoadDistM, this.roadManager.sampler.getRouteLength() - 40),
+    );
+    const destinationPos = destZone?.deliveryCenter ?? fallbackDest;
+
+    this.storyEventManager.setChapter(contract.chapter);
+    this.storyEventManager.resetSession();
+
+    if (contract.timeOfDayHours !== undefined) {
+      this.weatherManager.applyPreferences({ timeOfDayHours: contract.timeOfDayHours }, true);
+    }
+    if (contract.weatherMode !== undefined) {
+      this.weatherManager.setWeatherModeImmediate(contract.weatherMode);
+    }
+
+    const activeVeh = this.vehicleManager.getActiveVehicle();
+    const rideClearanceY = Math.abs(INDIAN_CARGO_TRUCK_SPEC.visualOffsetY ?? -1.02) + 0.08;
+    const yardSpawn = this.transportYard.getTruckSpawnPose(rideClearanceY);
+    if (activeVeh) {
+      activeVeh.truckPhysics.reset(yardSpawn.position, yardSpawn.yawRad);
+      activeVeh.truckPhysics.engine.stop();
+      activeVeh.visuals.reset();
+      this.vehicleManager.setCargoPreset('empty');
+    }
+
+    const fuelPct = activeVeh?.getVehicleTelemetry().fuelPct ?? 92;
+    this.introActive = withIntro;
+    this.introAngleRad = 0.55;
+    this.missionManager.startContract(
+      contract.id,
+      {
+        cargoBayPos: this.transportYard.cargoBayPos,
+        yardExitPos: this.transportYard.yardExitPos,
+        destinationPos,
+      },
+      { withIntro, currentFuelPct: fuelPct },
+    );
+
+    if (
+      !withIntro &&
+      this.cameraManager &&
+      this.vehicleManager.getTargetTransform(this.targetPosScratch, this.targetQuatScratch)
+    ) {
+      this.cameraManager.snapToTarget(
+        this.targetPosScratch,
+        this.targetQuatScratch,
+        (x, z) => this.terrainManager.sampler.getHeightAt(x, z),
+        (mode) => this.vehicleManager.getCameraAnchor(mode),
+        this.castObstacleRay,
+      );
+    }
+    this.options.onMissionUpdate?.(this.missionManager.getSnapshot());
+  }
+
+  public finishCinematicIntro(): void {
+    if (!this.introActive) return;
+    this.introActive = false;
+    this.missionManager.finishIntro();
+    if (
+      this.cameraManager &&
+      this.vehicleManager.getTargetTransform(this.targetPosScratch, this.targetQuatScratch)
+    ) {
+      this.cameraManager.snapToTarget(
+        this.targetPosScratch,
+        this.targetQuatScratch,
+        (x, z) => this.terrainManager.sampler.getHeightAt(x, z),
+        (mode) => this.vehicleManager.getCameraAnchor(mode),
+        this.castObstacleRay,
+      );
+    }
+    this.options.onMissionUpdate?.(this.missionManager.getSnapshot());
+  }
+
+  public startEngine(): void {
+    const started = this.vehicleManager.startEngine();
+    if (started) {
+      this.audioManager.playUi('confirm');
+    }
+  }
+
+  public triggerInteractAction(): void {
+    if (this.missionManager.getPhase() === 'start_engine') {
+      this.startEngine();
+      return;
+    }
+    if (this.missionManager.requestLoadCargo()) {
+      return;
+    }
+    if (this.telemetrySnapshot.inGarageBay) {
+      this.options.onYardGarageRequested?.();
+    }
+  }
+
+  public applyTruckUpgrades(upgrades: TruckUpgrades): void {
+    const livery = PAINT_LIVERIES.find((l) => l.id === upgrades.paintLivery);
+    this.vehicleManager.applyUpgrades({
+      engineLevel: upgrades.engineLevel,
+      brakesLevel: upgrades.brakesLevel,
+      suspensionLevel: upgrades.suspensionLevel,
+      fuelTankLevel: upgrades.fuelTankLevel,
+      paintHex: livery?.hex,
+    });
+  }
+
+  public setPerfDebugEnabled(enabled: boolean): void {
+    this.perfDebugEnabled = enabled;
+  }
+
+  public consumePendingDrivenKm(): number {
+    const km = this.pendingDrivenKm;
+    this.pendingDrivenKm = 0;
+    return km;
+  }
+
+  public getMissionSnapshot(): ActiveMissionSnapshot {
+    return this.missionManager.getSnapshot();
+  }
+
   public setQualityPreset(preset: QualityPreset, manual = true): void {
     this.qualityManager.setPreset(preset, manual);
     this.performanceManager.syncFromProfile();
@@ -1357,9 +1674,11 @@ export class GameEngine {
       : terrainStats.currentElevation;
 
     this.telemetrySnapshot.fps = Math.round(fps);
+    this.telemetrySnapshot.avgFps = this.performanceManager.getAverageFps();
     this.telemetrySnapshot.frameTimeMs = Number(frameTimeMs.toFixed(1));
     this.telemetrySnapshot.speedKmh = Math.round(this.vehicleManager.getSpeedKmh());
     this.telemetrySnapshot.qualityPreset = profile.preset;
+    this.telemetrySnapshot.autoQuality = this.performanceManager.isAutoAdaptive();
     this.telemetrySnapshot.renderScale = this.performanceManager.getEffectiveRenderScale();
     this.telemetrySnapshot.physicsStatus = this.physicsWorld.getStatus();
     this.telemetrySnapshot.cameraMode = this.cameraManager?.getMode() ?? 'chase';
@@ -1402,6 +1721,42 @@ export class GameEngine {
     this.telemetrySnapshot.roadMs = timings.roadMs;
     this.telemetrySnapshot.vegetationMs = timings.vegetationMs;
     this.telemetrySnapshot.renderMs = timings.renderMs;
+    if (this.renderer) {
+      const sz = this.renderer.getSize();
+      const dpr = this.renderer.webgl.getPixelRatio();
+      this.telemetrySnapshot.renderWidth = Math.round(sz.width * dpr);
+      this.telemetrySnapshot.renderHeight = Math.round(sz.height * dpr);
+    }
+    if (this.sceneManager && this.perfDebugEnabled) {
+      let objCount = 0;
+      this.sceneManager.scene.traverseVisible(() => {
+        objCount++;
+      });
+      this.telemetrySnapshot.activeObjects = objCount;
+    }
+    const perfWithMem = performance as Performance & {
+      memory?: { usedJSHeapSize: number };
+    };
+    this.telemetrySnapshot.memoryUsedMb = perfWithMem.memory
+      ? Number((perfWithMem.memory.usedJSHeapSize / (1024 * 1024)).toFixed(1))
+      : null;
+    this.telemetrySnapshot.trafficActiveCount =
+      this.trafficManager?.getActiveVehicles().length ?? 0;
+    if (hasVehicle) {
+      const distGarage = Math.hypot(
+        this.targetPosScratch.x - this.transportYard.garageBayPos.x,
+        this.targetPosScratch.z - this.transportYard.garageBayPos.z,
+      );
+      const distCargo = Math.hypot(
+        this.targetPosScratch.x - this.transportYard.cargoBayPos.x,
+        this.targetPosScratch.z - this.transportYard.cargoBayPos.z,
+      );
+      this.telemetrySnapshot.inGarageBay = distGarage <= 11;
+      this.telemetrySnapshot.nearCargoBay = distCargo <= 14;
+    } else {
+      this.telemetrySnapshot.inGarageBay = false;
+      this.telemetrySnapshot.nearCargoBay = false;
+    }
     this.telemetrySnapshot.physicsTestMode = this.physicsTestTrack.isMounted();
     if (hasVehicle) {
       this.headingScratch.set(0, 0, -1).applyQuaternion(this.targetQuatScratch);
@@ -1429,6 +1784,7 @@ export class GameEngine {
     (globalThis as typeof globalThis & { __HTS_METRICS__?: EngineTelemetry }).__HTS_METRICS__ =
       snapshotCopy;
     this.options.onTelemetry?.(snapshotCopy);
+    this.options.onMissionUpdate?.(this.missionManager.getSnapshot());
   }
 
   private reportProgress(stage: InitStage, loaded: number, total: number, label: string): void {
@@ -1473,6 +1829,8 @@ export class GameEngine {
     this.cameraManager = null;
     this.vehicleManager.dispose();
     this.physicsTestTrack.unmount(this.physicsWorld);
+    this.transportYard.dispose();
+    this.destinationLandmarks.dispose();
     this.structures.dispose();
     this.routeFoliage.dispose();
     this.visualTestZone.dispose();

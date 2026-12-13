@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type { ResourceManager } from '@core/ResourceManager';
-import type { TruckLodTier, TruckModelConfig } from './TruckConfig';
+import type { QualityPreset } from '@/types/graphics';
+import { buildCockpitInterior } from './interior/CockpitInteriorBuilder';
+import type { CustomInteriorGlbConfig, TruckLodTier, TruckModelConfig } from './TruckConfig';
 
 export interface LoadedTruckWheels {
   frontLeft: THREE.Object3D | null;
@@ -21,6 +23,9 @@ export interface LoadedTruckRig {
   cargo: THREE.Object3D | null;
   interiorMount: THREE.Object3D | null;
   interiorLoaded: boolean;
+  interiorQuality?: QualityPreset;
+  interiorRoot?: THREE.Group | null;
+  disposeInterior?: (() => void) | null;
   steeringWheel: THREE.Object3D | null;
   mirrors: THREE.Object3D | null;
   exhaust: THREE.Object3D | null;
@@ -39,6 +44,7 @@ interface ExternalModelConfigJson {
   };
   lods?: Partial<Record<TruckLodTier, string>>;
   interiorUrl?: string;
+  customInterior?: CustomInteriorGlbConfig;
   nodeAliases?: Partial<Record<keyof TruckModelConfig['nodeAliases'], string[]>>;
 }
 
@@ -135,6 +141,7 @@ export class TruckModelLoader {
           ...(json.lods ?? {}),
         },
         interiorUrl: json.interiorUrl ?? baseConfig.interiorUrl,
+        customInterior: json.customInterior ?? baseConfig.customInterior,
         normalization: {
           scale: json.normalization?.scale ?? baseConfig.normalization.scale,
           rotationY: json.normalization?.rotationY ?? baseConfig.normalization.rotationY,
@@ -210,36 +217,141 @@ export class TruckModelLoader {
     }
   }
 
+  /**
+   * Normalizes an external Sketchfab / glTF cockpit model into the RHD Shivalik cabin envelope
+   * (`X: [-1.08, 1.08], Y: [1.38, 2.82], Z: [-2.82, -1.42]`), optionally mirroring LHD interiors to RHD.
+   */
+  public normalizeExternalInterior(
+    group: THREE.Group,
+    cfg: CustomInteriorGlbConfig,
+  ): void {
+    group.updateMatrixWorld(true);
+
+    if (cfg.autoFitCabin) {
+      const box = new THREE.Box3().setFromObject(group);
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      box.getSize(size);
+      box.getCenter(center);
+
+      if (size.x > 0.01 && size.y > 0.01 && size.z > 0.01) {
+        const targetWidth = 2.16;
+        const targetHeight = 1.4;
+        const targetDepth = 1.38;
+        const uniformScale = Math.min(
+          targetWidth / size.x,
+          targetHeight / size.y,
+          targetDepth / size.z,
+        );
+        group.scale.multiplyScalar(uniformScale);
+        group.position.set(
+          -center.x * uniformScale,
+          2.08 - center.y * uniformScale,
+          -2.14 - center.z * uniformScale,
+        );
+      }
+    }
+
+    if (cfg.scale) {
+      group.scale.multiply(new THREE.Vector3(cfg.scale[0], cfg.scale[1], cfg.scale[2]));
+    }
+    if (cfg.mirrorToRhd) {
+      group.scale.x *= -1;
+      group.traverse((node) => {
+        if (!(node instanceof THREE.Mesh)) return;
+        const mats = Array.isArray(node.material) ? node.material : [node.material];
+        for (const m of mats) {
+          if (m instanceof THREE.Material) {
+            m.side = THREE.DoubleSide;
+          }
+        }
+      });
+    }
+    if (cfg.rotationY) {
+      group.rotation.y += cfg.rotationY;
+    }
+    if (cfg.offset) {
+      group.position.x += cfg.offset[0];
+      group.position.y += cfg.offset[1];
+      group.position.z += cfg.offset[2];
+    }
+    group.updateMatrixWorld(true);
+  }
+
   public async loadInteriorIntoRig(
     resourceManager: ResourceManager,
     config: TruckModelConfig,
     rig: LoadedTruckRig,
+    preset: QualityPreset = 'HIGH',
+    maxAnisotropy = 4,
   ): Promise<THREE.Object3D | null> {
-    if (rig.interiorLoaded || rig.isFallback) {
+    if (rig.isFallback) {
       return rig.interiorMount;
+    }
+    if (rig.interiorLoaded && rig.interiorQuality === preset && rig.interiorRoot) {
+      return rig.interiorRoot;
+    }
+
+    // Dispose any previously mounted cockpit before rebuilding at new quality tier
+    if (rig.interiorRoot) {
+      rig.interiorRoot.removeFromParent();
+      rig.interiorRoot = null;
+    }
+    if (rig.disposeInterior) {
+      rig.disposeInterior();
+      rig.disposeInterior = null;
     }
 
     const effectiveConfig = await this.resolveConfig(config);
-    try {
-      const gltf = await resourceManager.loadGLTF(effectiveConfig.interiorUrl);
-      const interiorGroup = cloneSceneWithUniqueMaterials(gltf.scene);
-      interiorGroup.name = 'LoadedCabinInterior';
+    const mount = rig.interiorMount ?? rig.root;
 
-      const mount = rig.interiorMount ?? rig.root;
-      mount.add(interiorGroup);
-      rig.interiorLoaded = true;
-      rig.steeringWheel =
-        findObjectByAliases(interiorGroup, effectiveConfig.nodeAliases.steeringWheel) ??
-        rig.steeringWheel;
-      rig.triangleCount = countSubtreeTriangles(rig.root);
-      return interiorGroup;
-    } catch (error) {
-      console.warn(
-        `[TruckModelLoader] Interior GLB "${effectiveConfig.interiorUrl}" unavailable:`,
-        error,
-      );
-      return null;
+    // Optional external Sketchfab / custom GLB cockpit (configured in model-config.json)
+    if (effectiveConfig.customInterior?.enabled && effectiveConfig.customInterior.url) {
+      try {
+        const gltf = await resourceManager.loadGLTF(effectiveConfig.customInterior.url);
+        const externalRoot = cloneSceneWithUniqueMaterials(gltf.scene);
+        externalRoot.name = 'LoadedCabinInterior';
+        this.normalizeExternalInterior(externalRoot, effectiveConfig.customInterior);
+        mount.add(externalRoot);
+
+        rig.interiorLoaded = true;
+        rig.interiorQuality = preset;
+        rig.interiorRoot = externalRoot;
+        rig.disposeInterior = () => {
+          externalRoot.traverse((child) => {
+            if (!(child instanceof THREE.Mesh)) return;
+            const mats = Array.isArray(child.material) ? child.material : [child.material];
+            for (const m of mats) {
+              if (m instanceof THREE.Material) m.dispose();
+            }
+          });
+        };
+        rig.steeringWheel =
+          findObjectByAliases(externalRoot, effectiveConfig.nodeAliases.steeringWheel) ??
+          rig.steeringWheel;
+        rig.triangleCount = countSubtreeTriangles(rig.root);
+        return externalRoot;
+      } catch (error) {
+        console.warn(
+          `[TruckModelLoader] Custom cockpit GLB "${effectiveConfig.customInterior.url}" unavailable; falling back to procedural 3D cockpit:`,
+          error,
+        );
+      }
     }
+
+    const built = buildCockpitInterior(preset, maxAnisotropy);
+    mount.add(built.root);
+
+    rig.interiorLoaded = true;
+    rig.interiorQuality = preset;
+    rig.interiorRoot = built.root;
+    rig.disposeInterior = built.dispose;
+    rig.steeringWheel =
+      built.steeringWheel ??
+      findObjectByAliases(built.root, effectiveConfig.nodeAliases.steeringWheel) ??
+      rig.steeringWheel;
+    rig.triangleCount = countSubtreeTriangles(rig.root);
+    return built.root;
   }
 
   private buildEmergencyFallbackRig(config: TruckModelConfig, lod: TruckLodTier): LoadedTruckRig {

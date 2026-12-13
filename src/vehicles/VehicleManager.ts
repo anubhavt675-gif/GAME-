@@ -151,6 +151,20 @@ export class VehicleManager {
     return this.activeVehicle?.toggleIgnition() ?? false;
   }
 
+  public startEngine(): boolean {
+    return this.activeVehicle?.startEngine() ?? false;
+  }
+
+  public applyUpgrades(params: {
+    engineLevel: number;
+    brakesLevel: number;
+    suspensionLevel: number;
+    fuelTankLevel: number;
+    paintHex?: number;
+  }): void {
+    this.activeVehicle?.applyUpgrades(params);
+  }
+
   public shiftUp(): boolean {
     return this.activeVehicle?.shiftUp() ?? false;
   }

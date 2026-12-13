@@ -16,6 +16,9 @@ const SECTOR_SPAN_M = 720;
 
 interface RouteSectorBatch {
   index: number;
+  sStart: number;
+  sEnd: number;
+  built: boolean;
   center: THREE.Vector3;
   radiusM: number;
   group: THREE.Group;
@@ -47,6 +50,10 @@ export class RouteFoliageManager {
   private lastCamPos = new THREE.Vector3(Number.POSITIVE_INFINITY, 0, 0);
   private totalVisibleInstances = 0;
   private sharedAssets: Map<LoadedSpeciesId, LoadedPrimitiveAsset[]> | null = null;
+  private terrainSampler: TerrainSampler | null = null;
+  private roadSampler: RoadSampler | null = null;
+  private exclusions: readonly StructureExclusionZone[] = [];
+  private lastAppliedRoughness = -1;
 
   constructor() {
     this.group.name = 'HimalayanRouteFoliageSectors';
@@ -61,133 +68,46 @@ export class RouteFoliageManager {
     exclusions: readonly StructureExclusionZone[] = [],
   ): void {
     this.sharedAssets = assets;
+    this.terrainSampler = terrainSampler;
+    this.roadSampler = roadSampler;
+    this.exclusions = exclusions;
     const totalRouteM = roadSampler.getRouteLength();
     const startAfterTestZoneM = DEFAULT_VISUAL_TEST_ZONE_CONFIG.roadEndM;
     this.currentQuality = DEFAULT_VISUAL_TEST_ZONE_CONFIG.qualityMap[profile.preset];
 
-    const densityScale = 0.65;
+    // Register lightweight sector descriptors; build only the first 2 sectors upfront
+    // and stream upcoming sectors lazily (max 1 per update) to prevent startup freezes.
     for (let sStart = startAfterTestZoneM; sStart < totalRouteM - 60; sStart += SECTOR_SPAN_M) {
       const sEnd = Math.min(totalRouteM - 30, sStart + SECTOR_SPAN_M);
       const midSample = roadSampler.getSampleAt((sStart + sEnd) * 0.5);
       const sectorIdx = this.sectors.length + 1;
-
-      const sectorCfg = {
-        ...DEFAULT_VISUAL_TEST_ZONE_CONFIG,
-        seed: DEFAULT_VISUAL_TEST_ZONE_CONFIG.seed + sectorIdx * 97,
-        roadStartM: sStart,
-        roadEndM: sEnd,
-        lateralRadiusM: 185,
-        qualityMap: {
-          ...DEFAULT_VISUAL_TEST_ZONE_CONFIG.qualityMap,
-          ULTRA: {
-            ...DEFAULT_VISUAL_TEST_ZONE_CONFIG.qualityMap.ULTRA,
-            maxTrees: Math.round(
-              DEFAULT_VISUAL_TEST_ZONE_CONFIG.qualityMap.ULTRA.maxTrees * densityScale,
-            ),
-            maxRocks: Math.round(
-              DEFAULT_VISUAL_TEST_ZONE_CONFIG.qualityMap.ULTRA.maxRocks * densityScale,
-            ),
-            maxBushes: Math.round(
-              DEFAULT_VISUAL_TEST_ZONE_CONFIG.qualityMap.ULTRA.maxBushes * densityScale,
-            ),
-            maxGrass: Math.round(DEFAULT_VISUAL_TEST_ZONE_CONFIG.qualityMap.ULTRA.maxGrass * 0.55),
-          },
-        },
-      };
-
-      const placement = VegetationPlacement.generate(
-        sectorCfg,
-        terrainSampler,
-        roadSampler,
-        exclusions,
-      );
       const sectorGroup = new THREE.Group();
       sectorGroup.name = `RouteVegSector-${sectorIdx}`;
-
-      const treeLod0Meshes: THREE.InstancedMesh[] = [];
-      const treeLod1Meshes: THREE.InstancedMesh[] = [];
-      const rockMeshes: THREE.InstancedMesh[] = [];
-      const bushMeshes: THREE.InstancedMesh[] = [];
-      const grassMeshes: THREE.InstancedMesh[] = [];
-
-      const createInstancedForList = (
-        list: VegetationInstanceTransform[],
-        species: LoadedSpeciesId,
-        castShadow: boolean,
-        outTarget: THREE.InstancedMesh[],
-      ) => {
-        if (list.length === 0) return;
-        const prims = assets.get(species) ?? [];
-        for (const prim of prims) {
-          const inst = new THREE.InstancedMesh(prim.geometry, prim.material, list.length);
-          inst.name = `Route-${species}-s${sectorIdx}`;
-          list.forEach((tr, idx) => {
-            this.dummy.position.set(tr.x, tr.y, tr.z);
-            this.dummy.rotation.set(tr.pitchRad, tr.yawRad, tr.rollRad, 'YXZ');
-            this.dummy.scale.set(tr.scaleX, tr.scaleY, tr.scaleZ);
-            this.dummy.updateMatrix();
-            inst.setMatrixAt(idx, this.dummy.matrix);
-            this.colorScratch.setRGB(tr.tintR, tr.tintG, tr.tintB);
-            inst.setColorAt(idx, this.colorScratch);
-          });
-          inst.instanceMatrix.needsUpdate = true;
-          if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-          inst.computeBoundingBox();
-          inst.computeBoundingSphere();
-          inst.receiveShadow = true;
-          inst.castShadow = castShadow;
-          inst.frustumCulled = true;
-          sectorGroup.add(inst);
-          outTarget.push(inst);
-        }
-      };
-
-      const treeBySpecies = new Map<VegetationSpeciesId, VegetationInstanceTransform[]>();
-      for (const tr of placement.trees) {
-        const arr = treeBySpecies.get(tr.species) ?? [];
-        arr.push(tr);
-        treeBySpecies.set(tr.species, arr);
-      }
-      for (const [sp, list] of treeBySpecies.entries()) {
-        createInstancedForList(list, sp, this.currentQuality.treeCastShadow, treeLod0Meshes);
-      }
-      if (placement.trees.length > 0) {
-        const lod1Transforms = placement.trees.map((tr) => ({
-          ...tr,
-          scaleY: tr.scaleY * (tr.species === 'pine_deodar_tall' ? 1.22 : 0.92),
-        }));
-        createInstancedForList(lod1Transforms, 'pine_deodar_lod1', false, treeLod1Meshes);
-      }
-
-      const rocksBySpecies = new Map<VegetationSpeciesId, VegetationInstanceTransform[]>();
-      for (const rk of placement.rocks) {
-        const arr = rocksBySpecies.get(rk.species) ?? [];
-        arr.push(rk);
-        rocksBySpecies.set(rk.species, arr);
-      }
-      for (const [sp, list] of rocksBySpecies.entries()) {
-        createInstancedForList(list, sp, this.currentQuality.rockCastShadow, rockMeshes);
-      }
-
-      createInstancedForList(placement.bushes, 'alpine_bush_01', false, bushMeshes);
-      createInstancedForList(placement.grass, 'grass_cluster_01', false, grassMeshes);
-
+      sectorGroup.visible = false;
       this.group.add(sectorGroup);
-      this.sectors.push({
+
+      const sector: RouteSectorBatch = {
         index: sectorIdx,
+        sStart,
+        sEnd,
+        built: false,
         center: new THREE.Vector3(midSample.x, midSample.y, midSample.z),
         radiusM: SECTOR_SPAN_M * 0.58 + 185,
         group: sectorGroup,
-        treeLod0Meshes,
-        treeLod1Meshes,
-        rockMeshes,
-        bushMeshes,
-        grassMeshes,
-        maxTreeCap: placement.trees.length,
-        maxRockCap: placement.rocks.length,
-        maxBushCap: placement.bushes.length,
-        maxGrassCap: placement.grass.length,
-      });
+        treeLod0Meshes: [],
+        treeLod1Meshes: [],
+        rockMeshes: [],
+        bushMeshes: [],
+        grassMeshes: [],
+        maxTreeCap: 0,
+        maxRockCap: 0,
+        maxBushCap: 0,
+        maxGrassCap: 0,
+      };
+      this.sectors.push(sector);
+      if (sectorIdx <= 2) {
+        this.buildSector(sector);
+      }
     }
 
     this.applyQuality(profile);
@@ -195,17 +115,114 @@ export class RouteFoliageManager {
     this.update(roadSampler.getRoadPositionAt(24));
   }
 
-  public applyQuality(profile: QualityProfile): void {
-    this.currentQuality = DEFAULT_VISUAL_TEST_ZONE_CONFIG.qualityMap[profile.preset];
-    this.maxRenderDistM =
-      profile.preset === 'LOW'
-        ? 560
-        : profile.preset === 'MEDIUM'
-          ? 760
-          : profile.preset === 'HIGH'
-            ? 940
-            : 1080;
+  private buildSector(sector: RouteSectorBatch): void {
+    if (sector.built || !this.sharedAssets || !this.terrainSampler || !this.roadSampler) return;
+    sector.built = true;
 
+    const assets = this.sharedAssets;
+    const densityScale = 0.65;
+    const sectorCfg = {
+      ...DEFAULT_VISUAL_TEST_ZONE_CONFIG,
+      seed: DEFAULT_VISUAL_TEST_ZONE_CONFIG.seed + sector.index * 97,
+      roadStartM: sector.sStart,
+      roadEndM: sector.sEnd,
+      lateralRadiusM: 185,
+      qualityMap: {
+        ...DEFAULT_VISUAL_TEST_ZONE_CONFIG.qualityMap,
+        ULTRA: {
+          ...DEFAULT_VISUAL_TEST_ZONE_CONFIG.qualityMap.ULTRA,
+          maxTrees: Math.round(
+            DEFAULT_VISUAL_TEST_ZONE_CONFIG.qualityMap.ULTRA.maxTrees * densityScale,
+          ),
+          maxRocks: Math.round(
+            DEFAULT_VISUAL_TEST_ZONE_CONFIG.qualityMap.ULTRA.maxRocks * densityScale,
+          ),
+          maxBushes: Math.round(
+            DEFAULT_VISUAL_TEST_ZONE_CONFIG.qualityMap.ULTRA.maxBushes * densityScale,
+          ),
+          maxGrass: Math.round(DEFAULT_VISUAL_TEST_ZONE_CONFIG.qualityMap.ULTRA.maxGrass * 0.55),
+        },
+      },
+    };
+
+    const placement = VegetationPlacement.generate(
+      sectorCfg,
+      this.terrainSampler,
+      this.roadSampler,
+      this.exclusions,
+    );
+
+    const createInstancedForList = (
+      list: VegetationInstanceTransform[],
+      species: LoadedSpeciesId,
+      castShadow: boolean,
+      outTarget: THREE.InstancedMesh[],
+    ) => {
+      if (list.length === 0) return;
+      const prims = assets.get(species) ?? [];
+      for (const prim of prims) {
+        const inst = new THREE.InstancedMesh(prim.geometry, prim.material, list.length);
+        inst.name = `Route-${species}-s${sector.index}`;
+        list.forEach((tr, idx) => {
+          this.dummy.position.set(tr.x, tr.y, tr.z);
+          this.dummy.rotation.set(tr.pitchRad, tr.yawRad, tr.rollRad, 'YXZ');
+          this.dummy.scale.set(tr.scaleX, tr.scaleY, tr.scaleZ);
+          this.dummy.updateMatrix();
+          inst.setMatrixAt(idx, this.dummy.matrix);
+          this.colorScratch.setRGB(tr.tintR, tr.tintG, tr.tintB);
+          inst.setColorAt(idx, this.colorScratch);
+        });
+        inst.instanceMatrix.needsUpdate = true;
+        if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+        inst.computeBoundingBox();
+        inst.computeBoundingSphere();
+        inst.receiveShadow = true;
+        inst.castShadow = castShadow;
+        inst.frustumCulled = true;
+        sector.group.add(inst);
+        outTarget.push(inst);
+      }
+    };
+
+    const treeBySpecies = new Map<VegetationSpeciesId, VegetationInstanceTransform[]>();
+    for (const tr of placement.trees) {
+      const arr = treeBySpecies.get(tr.species) ?? [];
+      arr.push(tr);
+      treeBySpecies.set(tr.species, arr);
+    }
+    for (const [sp, list] of treeBySpecies.entries()) {
+      createInstancedForList(list, sp, this.currentQuality.treeCastShadow, sector.treeLod0Meshes);
+    }
+    if (placement.trees.length > 0) {
+      const lod1Transforms = placement.trees.map((tr) => ({
+        ...tr,
+        scaleY: tr.scaleY * (tr.species === 'pine_deodar_tall' ? 1.22 : 0.92),
+      }));
+      createInstancedForList(lod1Transforms, 'pine_deodar_lod1', false, sector.treeLod1Meshes);
+    }
+
+    const rocksBySpecies = new Map<VegetationSpeciesId, VegetationInstanceTransform[]>();
+    for (const rk of placement.rocks) {
+      const arr = rocksBySpecies.get(rk.species) ?? [];
+      arr.push(rk);
+      rocksBySpecies.set(rk.species, arr);
+    }
+    for (const [sp, list] of rocksBySpecies.entries()) {
+      createInstancedForList(list, sp, this.currentQuality.rockCastShadow, sector.rockMeshes);
+    }
+
+    createInstancedForList(placement.bushes, 'alpine_bush_01', false, sector.bushMeshes);
+    createInstancedForList(placement.grass, 'grass_cluster_01', false, sector.grassMeshes);
+
+    sector.maxTreeCap = placement.trees.length;
+    sector.maxRockCap = placement.rocks.length;
+    sector.maxBushCap = placement.bushes.length;
+    sector.maxGrassCap = placement.grass.length;
+
+    this.applyQualityToSector(sector);
+  }
+
+  private applyQualityToSector(s: RouteSectorBatch): void {
     const ultra = DEFAULT_VISUAL_TEST_ZONE_CONFIG.qualityMap.ULTRA;
     const tRatio = this.currentQuality.maxTrees / ultra.maxTrees;
     const rRatio = this.currentQuality.maxRocks / ultra.maxRocks;
@@ -220,12 +237,28 @@ export class RouteFoliageManager {
       }
     };
 
+    applyRatio(s.treeLod0Meshes, tRatio, this.currentQuality.treeCastShadow);
+    applyRatio(s.treeLod1Meshes, tRatio, false);
+    applyRatio(s.rockMeshes, rRatio, this.currentQuality.rockCastShadow);
+    applyRatio(s.bushMeshes, bRatio, false);
+    applyRatio(s.grassMeshes, gRatio, false);
+  }
+
+  public applyQuality(profile: QualityProfile): void {
+    this.currentQuality = DEFAULT_VISUAL_TEST_ZONE_CONFIG.qualityMap[profile.preset];
+    this.maxRenderDistM =
+      profile.preset === 'LOW'
+        ? 560
+        : profile.preset === 'MEDIUM'
+          ? 760
+          : profile.preset === 'HIGH'
+            ? 940
+            : 1080;
+
     for (const s of this.sectors) {
-      applyRatio(s.treeLod0Meshes, tRatio, this.currentQuality.treeCastShadow);
-      applyRatio(s.treeLod1Meshes, tRatio, false);
-      applyRatio(s.rockMeshes, rRatio, this.currentQuality.rockCastShadow);
-      applyRatio(s.bushMeshes, bRatio, false);
-      applyRatio(s.grassMeshes, gRatio, false);
+      if (s.built) {
+        this.applyQualityToSector(s);
+      }
     }
 
     this.lastCamPos.x = Number.POSITIVE_INFINITY;
@@ -233,13 +266,18 @@ export class RouteFoliageManager {
 
   public update(cameraPos: THREE.Vector3): void {
     if (this.sectors.length === 0) return;
-    if (cameraPos.distanceToSquared(this.lastCamPos) < 100) return;
+    if (cameraPos.distanceToSquared(this.lastCamPos) < 225) return;
     this.lastCamPos.copy(cameraPos);
 
     let activeCount = 0;
+    let builtThisTick = false;
     for (const s of this.sectors) {
       const dist = cameraPos.distanceTo(s.center);
-      const visible = dist - s.radiusM <= this.maxRenderDistM;
+      if (!s.built && !builtThisTick && dist - s.radiusM <= this.maxRenderDistM + 550) {
+        this.buildSector(s);
+        builtThisTick = true;
+      }
+      const visible = s.built && dist - s.radiusM <= this.maxRenderDistM;
       s.group.visible = visible;
       if (!visible) continue;
 
@@ -259,10 +297,12 @@ export class RouteFoliageManager {
 
   public setWeatherConditions(_windTimeS: number, windStrength: number, snow01: number): void {
     if (!this.sharedAssets) return;
-    // Shared materials are updated by VisualTestZoneManager's loader uniforms; keep frost lightness in sync
+    const targetRough = Math.max(0.45, 0.88 - windStrength * 0.04 + snow01 * 0.06);
+    if (Math.abs(targetRough - this.lastAppliedRoughness) < 0.015) return;
+    this.lastAppliedRoughness = targetRough;
     for (const prims of this.sharedAssets.values()) {
       for (const prim of prims) {
-        prim.material.roughness = Math.max(0.45, 0.88 - windStrength * 0.04 + snow01 * 0.06);
+        prim.material.roughness = targetRough;
       }
     }
   }

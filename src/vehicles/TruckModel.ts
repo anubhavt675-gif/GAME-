@@ -6,6 +6,14 @@ import { resolveTruckLodForQuality, type TruckLodTier, type TruckModelConfig } f
 import { TruckModelLoader, type LoadedTruckRig } from './TruckModelLoader';
 
 function disposeClonedRigSafely(rig: LoadedTruckRig): void {
+  if (rig.interiorRoot) {
+    rig.interiorRoot.removeFromParent();
+    rig.interiorRoot = null;
+  }
+  if (rig.disposeInterior) {
+    rig.disposeInterior();
+    rig.disposeInterior = null;
+  }
   rig.root.traverse((child) => {
     if (!(child instanceof THREE.Mesh)) return;
     if (rig.isFallback && child.geometry instanceof THREE.BufferGeometry) {
@@ -101,7 +109,6 @@ export class TruckModel {
   ): Promise<LoadedTruckRig> {
     const lod = resolveTruckLodForQuality(profile.preset);
     const token = ++this.lodSwapToken;
-    const hadInterior = this.activeRig?.interiorLoaded ?? false;
 
     const rig = await this.loader.loadExterior(resourceManager, this.config, lod, onProgress);
     if (token !== this.lodSwapToken) {
@@ -117,24 +124,34 @@ export class TruckModel {
     this.activeRig = rig;
     this.container.add(rig.root);
 
-    if (hadInterior || profile.preset === 'ULTRA') {
-      await this.ensureInteriorLoaded(resourceManager);
-    }
+    // Mount our lightweight procedural 3D RHD cockpit immediately on all quality tiers
+    // so switching to Cockpit view is instant with zero race conditions.
+    await this.ensureInteriorLoaded(resourceManager, profile);
 
     return rig;
   }
 
   public async ensureInteriorLoaded(
     resourceManager: ResourceManager,
+    profile?: QualityProfile,
   ): Promise<THREE.Object3D | null> {
-    if (!this.activeRig || this.activeRig.interiorLoaded) {
-      return this.activeRig?.interiorMount ?? null;
+    const preset = profile?.preset ?? 'HIGH';
+    const maxAniso = profile?.maxAnisotropy ?? 4;
+    if (!this.activeRig) {
+      return null;
+    }
+    if (
+      this.activeRig.interiorLoaded &&
+      this.activeRig.interiorQuality === preset &&
+      this.activeRig.interiorRoot
+    ) {
+      return this.activeRig.interiorRoot;
     }
     if (this.interiorLoadingPromise) {
       return this.interiorLoadingPromise;
     }
     this.interiorLoadingPromise = this.loader
-      .loadInteriorIntoRig(resourceManager, this.config, this.activeRig)
+      .loadInteriorIntoRig(resourceManager, this.config, this.activeRig, preset, maxAniso)
       .finally(() => {
         this.interiorLoadingPromise = null;
       });

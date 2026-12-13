@@ -50,11 +50,16 @@ export class TruckMaterialManager {
     }
 
     const name = mat.name;
+    if (name.startsWith('Mat_Cockpit_')) {
+      this.updateTextureAnisotropy(mat, profile.maxAnisotropy);
+      return;
+    }
     if (name.includes('Glass') || name.includes('Windshield')) {
       mat.transparent = true;
-      mat.opacity = 0.22;
-      mat.roughness = 0.06;
-      mat.metalness = 0.14;
+      mat.opacity = 0.035;
+      mat.roughness = 0.04;
+      mat.metalness = 0.0;
+      mat.envMapIntensity = 0.08;
       mat.depthWrite = false;
     } else if (name.includes('Mirror')) {
       mat.roughness = 0.04;
@@ -92,8 +97,10 @@ export class TruckMaterialManager {
             : 0.92;
 
     for (const mat of this.managedMaterials) {
-      if (mat.name.includes('Mirror') || mat.name.includes('Glass')) {
-        mat.envMapIntensity = Math.min(1.15, envScale + 0.25);
+      if (mat.name.includes('Glass') || mat.name.includes('Windshield')) {
+        mat.envMapIntensity = 0.08;
+      } else if (mat.name.includes('Mirror')) {
+        mat.envMapIntensity = Math.min(1.0, envScale + 0.15);
       } else {
         mat.envMapIntensity = envScale;
       }
@@ -144,6 +151,15 @@ export class TruckMaterialManager {
         mat.roughness = Math.max(0.14, baseR * (1 - wet * 0.56) + snow * 0.08);
       } else if (name.includes('Tire')) {
         mat.roughness = Math.max(0.45, baseR * (1 - wet * 0.35));
+      }
+    }
+  }
+
+  public applyPaintLivery(hexColor: number): void {
+    for (const mat of this.managedMaterials) {
+      if (mat.name.includes('CabPaint')) {
+        mat.color.setHex(hexColor);
+        mat.needsUpdate = true;
       }
     }
   }

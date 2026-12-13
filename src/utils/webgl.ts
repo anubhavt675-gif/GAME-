@@ -99,7 +99,10 @@ export function detectHardwareCapabilities(): HardwareCapabilities {
   } else if (!isIntegratedGpu && !isMobile && hardwareConcurrency >= 6 && maxTextureSize >= 8192) {
     tier = 'high';
     recommendedPreset = 'HIGH';
-  } else if (isMobile || (isIntegratedGpu && hardwareConcurrency <= 4)) {
+  } else if (
+    isMobile ||
+    (isIntegratedGpu && (hardwareConcurrency <= 4 || (deviceMemoryGb ?? 8) <= 4))
+  ) {
     tier = 'low';
     recommendedPreset = 'LOW';
   } else {

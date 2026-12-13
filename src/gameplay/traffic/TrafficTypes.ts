@@ -3,7 +3,17 @@ import type { TrafficLaneId } from '@world/roads/RoadLaneSampler';
 export type TrafficDensityPreset = 'OFF' | 'LOW' | 'MEDIUM' | 'HIGH' | 'ULTRA';
 
 export type TrafficVehicleCategory =
-  'hatchback' | 'sedan' | 'suv' | 'pickup' | 'van' | 'indian_bus' | 'medium_truck' | 'heavy_truck';
+  | 'hatchback'
+  | 'sedan'
+  | 'suv'
+  | 'pickup'
+  | 'van'
+  | 'indian_bus'
+  | 'medium_truck'
+  | 'heavy_truck'
+  | 'auto_rickshaw'
+  | 'motorcycle'
+  | 'tractor';
 
 export type TrafficAIState =
   | 'SPAWNING'

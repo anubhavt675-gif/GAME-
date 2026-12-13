@@ -13,6 +13,7 @@ const ACTION_LABELS: Array<{ action: InputAction; label: string }> = [
   { action: 'steerRight', label: 'Steer Right' },
   { action: 'handbrake', label: 'Handbrake' },
   { action: 'toggleIgnition', label: 'Engine Ignition' },
+  { action: 'interact', label: 'Load Cargo / Yard Service' },
   { action: 'gearUp', label: 'Shift Gear Up (Manual)' },
   { action: 'gearDown', label: 'Shift Gear Down (Manual)' },
   { action: 'horn', label: 'Air Horn' },
@@ -32,6 +33,7 @@ const ACTION_LABELS: Array<{ action: InputAction; label: string }> = [
   { action: 'resetVehicle', label: 'Reset Vehicle' },
   { action: 'toggleInspector', label: 'Terrain Inspector (Dev)' },
   { action: 'toggleDebug', label: 'Physics Debug Wireframe' },
+  { action: 'togglePerfPanel', label: 'Developer Performance Panel' },
   { action: 'pause', label: 'Pause Simulation' },
 ];
 

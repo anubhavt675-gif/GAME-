@@ -59,6 +59,23 @@ export class TruckController {
     return this.truckPhysics.toggleIgnition();
   }
 
+  public startEngine(): boolean {
+    return this.truckPhysics.startEngine();
+  }
+
+  public applyUpgrades(params: {
+    engineLevel: number;
+    brakesLevel: number;
+    suspensionLevel: number;
+    fuelTankLevel: number;
+    paintHex?: number;
+  }): void {
+    this.truckPhysics.applyUpgrades(params);
+    if (params.paintHex !== undefined) {
+      this.visuals.materials.applyPaintLivery(params.paintHex);
+    }
+  }
+
   public shiftUp(): boolean {
     return this.truckPhysics.shiftUp();
   }

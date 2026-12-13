@@ -1,3 +1,12 @@
+export {
+  MissionManager,
+  type ActiveMissionSnapshot,
+  type MissionAnchors,
+  type MissionCompletionSummary,
+  type MissionObjectiveItem,
+  type MissionPhase,
+} from './MissionManager';
+
 export type MissionStatus = 'available' | 'active' | 'completed' | 'failed';
 
 export interface MissionDefinition {

@@ -119,6 +119,9 @@ export class TruckPhysics implements IVehiclePhysics {
   private lastServiceBrake = 0;
   private lastSteerInput = 0;
   private gripMultiplier = 1;
+  private upgradeEngineScale = 1;
+  private upgradeBrakeScale = 1;
+  private upgradeSuspScale = 1;
 
   private readonly wheelRpmForGear = (gear: number): number =>
     (Math.abs(this.cachedVFwd) / this.cfg.wheelRadiusM) *
@@ -172,11 +175,7 @@ export class TruckPhysics implements IVehiclePhysics {
     this.engine = new EngineSimulation(this.cfg.engine);
     this.transmission = new TransmissionSystem(this.cfg.transmission);
     this.transmission.setMode(this.options.transmission);
-    this.suspension = new SuspensionSystem(
-      this.cfg.suspension,
-      this.cfg.emptyMassKg,
-      this.wheelCount,
-    );
+    this.suspension = new SuspensionSystem(this.cfg.suspension, this.cfg.emptyMassKg, this.wheelCount);
     this.steering = new SteeringSystem(this.cfg.steering);
     this.braking = new BrakingSystem(this.cfg.brakes);
     this.traction = new TractionSystem(this.cfg.maxAngularSpeed);
@@ -238,9 +237,9 @@ export class TruckPhysics implements IVehiclePhysics {
   public setWeatherGripConditions(wetness01: number, snow01: number): void {
     const wet = clamp(wetness01, 0, 1);
     const snow = clamp(snow01, 0, 1);
-    const wetPenalty = this.lastSurface === 'asphalt' ? wet * 0.2 : wet * 0.26;
+    const wetPenalty = this.lastSurface === 'asphalt' ? wet * 0.20 : wet * 0.26;
     const snowPenalty = this.lastSurface === 'asphalt' ? snow * 0.36 : snow * 0.44;
-    this.gripMultiplier = clamp(1.0 - Math.max(wetPenalty, snowPenalty), 0.5, 1.0);
+    this.gripMultiplier = clamp(1.0 - Math.max(wetPenalty, snowPenalty), 0.50, 1.0);
   }
 
   public setCargoPreset(id: CargoPresetId): void {
@@ -280,16 +279,49 @@ export class TruckPhysics implements IVehiclePhysics {
     return true;
   }
 
+  public startEngine(): boolean {
+    if (this.engine.running) return true;
+    if (!this.fuel.hasFuel()) return false;
+    this.engine.start();
+    return true;
+  }
+
+  public applyUpgrades(params: {
+    engineLevel: number;
+    brakesLevel: number;
+    suspensionLevel: number;
+    fuelTankLevel: number;
+  }): void {
+    this.upgradeEngineScale = 1 + Math.max(0, params.engineLevel) * 0.08;
+    this.upgradeBrakeScale = 1 + Math.max(0, params.brakesLevel) * 0.1;
+    this.upgradeSuspScale = 1 + Math.max(0, params.suspensionLevel) * 0.08;
+    this.fuel.setCapacityScale(1 + Math.max(0, params.fuelTankLevel) * 0.2);
+    this.syncStaticTelemetry();
+  }
+
+  public setFuelPercent(pct: number): void {
+    const frac = clamp(pct / 100, 0.05, 1);
+    this.fuel.setLiters(frac * this.fuel.getCapacity());
+    this.telemetry.live.fuelLiters = this.fuel.liters;
+    this.telemetry.live.fuelPct = this.fuel.getFraction() * 100;
+    this.telemetry.live.fuelLow = this.fuel.isLow();
+  }
+
+  public setConditionPercent(pct: number): void {
+    const clamped = clamp(pct, 10, 100);
+    this.damage.vehiclePct = clamped;
+    this.damage.enginePct = clamp(clamped + 4, 20, 100);
+    this.engine.setDamageFactor(0.65 + (this.damage.enginePct / 100) * 0.35);
+    this.telemetry.live.vehicleConditionPct = this.damage.vehiclePct;
+    this.telemetry.live.engineConditionPct = this.damage.enginePct;
+  }
+
   public shiftUp(): boolean {
     return this.transmission.shiftUp(this.cachedVFwd);
   }
 
   public shiftDown(): boolean {
-    return this.transmission.shiftDown(
-      this.cachedVFwd,
-      this.wheelRpmForGear,
-      this.cfg.engine.maxRpm,
-    );
+    return this.transmission.shiftDown(this.cachedVFwd, this.wheelRpmForGear, this.cfg.engine.maxRpm);
   }
 
   public refuel(): void {
@@ -387,8 +419,12 @@ export class TruckPhysics implements IVehiclePhysics {
     // ---- drivetrain ----------------------------------------------------------------
     const ratio = this.transmission.getTotalRatio();
     const clutchEngaged = ratio !== 0;
-    this.clutchRamp = this.transmission.isShifting() ? 0 : Math.min(1, this.clutchRamp + dt / 0.3);
-    const drivenRpm = clutchEngaged ? (Math.abs(vFwd) / R) * Math.abs(ratio) * RAD_S_TO_RPM : 0;
+    this.clutchRamp = this.transmission.isShifting()
+      ? 0
+      : Math.min(1, this.clutchRamp + dt / 0.3);
+    const drivenRpm = clutchEngaged
+      ? (Math.abs(vFwd) / R) * Math.abs(ratio) * RAD_S_TO_RPM
+      : 0;
 
     // Do not up-shift into a gear that cannot hold the current hill.
     let canUpshift = true;
@@ -401,8 +437,7 @@ export class TruckPhysics implements IVehiclePhysics {
           this.transmission.getEfficiency()) /
         R;
       const resistance =
-        mass * GRAVITY * (Math.max(this.fwd.y, 0) + 0.02) +
-        cfg.dragCoefficientArea * 0.6 * vFwd * vFwd;
+        mass * GRAVITY * (Math.max(this.fwd.y, 0) + 0.02) + cfg.dragCoefficientArea * 0.6 * vFwd * vFwd;
       canUpshift = nextForce * 0.97 >= resistance * 1.1 || this.fwd.y < 0.01;
     }
     this.transmission.update(
@@ -557,8 +592,8 @@ export class TruckPhysics implements IVehiclePhysics {
           surface: this.wheelSurface[i] ?? 'asphalt',
           vLong,
           vLat,
-          driveForceN: wheelCfg.driven ? driveForce * drivenShare : 0,
-          brakeForceN: brake.serviceForceN * share,
+          driveForceN: wheelCfg.driven ? driveForce * this.upgradeEngineScale * drivenShare : 0,
+          brakeForceN: brake.serviceForceN * this.upgradeBrakeScale * share,
           handbrakeForceN: wheelCfg.driven ? brake.handbrakeForceN * drivenShare : 0,
           effectiveMassKg: effMass,
           dt,
@@ -573,14 +608,11 @@ export class TruckPhysics implements IVehiclePhysics {
 
       // Suspension acts along the chassis up axis; tyre forces act in the ground plane.
       this.impulse.x =
-        (this.up.x * load + this.wheelFwd.x * this.tyreOut.fx + this.wheelLat.x * this.tyreOut.fy) *
-        dt;
+        (this.up.x * load + this.wheelFwd.x * this.tyreOut.fx + this.wheelLat.x * this.tyreOut.fy) * dt;
       this.impulse.y =
-        (this.up.y * load + this.wheelFwd.y * this.tyreOut.fx + this.wheelLat.y * this.tyreOut.fy) *
-        dt;
+        (this.up.y * load + this.wheelFwd.y * this.tyreOut.fx + this.wheelLat.y * this.tyreOut.fy) * dt;
       this.impulse.z =
-        (this.up.z * load + this.wheelFwd.z * this.tyreOut.fx + this.wheelLat.z * this.tyreOut.fy) *
-        dt;
+        (this.up.z * load + this.wheelFwd.z * this.tyreOut.fx + this.wheelLat.z * this.tyreOut.fy) * dt;
       this.point.x = this.contactX[i] as number;
       this.point.y = this.contactY[i] as number;
       this.point.z = this.contactZ[i] as number;
@@ -604,6 +636,16 @@ export class TruckPhysics implements IVehiclePhysics {
     }
 
     // ---- stability, damage, fuel ----------------------------------------------------
+    if (this.upgradeSuspScale > 1.001 && grounded >= 2) {
+      const curAv = this.body.angvel();
+      const rollRate = curAv.x * this.fwd.x + curAv.y * this.fwd.y + curAv.z * this.fwd.z;
+      const dampTorque = -rollRate * 2400 * (this.upgradeSuspScale - 1) * dt;
+      this.body.applyTorqueImpulse(
+        { x: this.fwd.x * dampTorque, y: this.fwd.y * dampTorque, z: this.fwd.z * dampTorque },
+        true,
+      );
+    }
+
     const av = this.body.angvel();
     const avCopy = { x: av.x, y: av.y, z: av.z };
     if (this.traction.clampAngularVelocity(avCopy)) {

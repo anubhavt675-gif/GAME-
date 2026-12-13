@@ -24,7 +24,9 @@ export type InputAction =
   | 'toggleHeadlights'
   | 'indicatorLeft'
   | 'indicatorRight'
-  | 'toggleHazards';
+  | 'toggleHazards'
+  | 'interact'
+  | 'togglePerfPanel';
 
 export type KeyBindings = Record<InputAction, string[]>;
 

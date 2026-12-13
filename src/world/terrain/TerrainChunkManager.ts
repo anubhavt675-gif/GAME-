@@ -32,6 +32,8 @@ export class TerrainChunkManager {
   private readonly lruCache = new Map<string, TerrainChunkGeometryData>();
   private readonly desiredKeysScratch = new Set<string>();
   private readonly desiredListScratch: DesiredChunkEntry[] = [];
+  private readonly unloadKeysScratch: string[] = [];
+  private readonly lastStreamPos = new THREE.Vector3(Number.POSITIVE_INFINITY, 0, 0);
   private readonly frustum = new THREE.Frustum();
   private readonly projMatrix = new THREE.Matrix4();
   private readonly tempBox = new THREE.Box3();
@@ -85,6 +87,7 @@ export class TerrainChunkManager {
   public setQuality(quality: TerrainQualitySettings): void {
     this.quality = quality;
     this.generator.setMaxConcurrentJobs(quality.maxConcurrentJobs);
+    this.lastStreamPos.x = Number.POSITIVE_INFINITY;
   }
 
   public setShowChunkBounds(enabled: boolean): void {
@@ -153,6 +156,24 @@ export class TerrainChunkManager {
   public update(focusPos: THREE.Vector3, camera: THREE.PerspectiveCamera): void {
     if (this.disposed) return;
 
+    // Lightweight frustum visibility culling for already-mounted chunks every frame
+    camera.updateMatrixWorld();
+    this.projMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    this.frustum.setFromProjectionMatrix(this.projMatrix);
+
+    const movedSq =
+      (focusPos.x - this.lastStreamPos.x) ** 2 + (focusPos.z - this.lastStreamPos.z) ** 2;
+    if (movedSq < 196 && this.activeChunks.size > 0) {
+      for (const chunk of this.activeChunks.values()) {
+        if (chunk.mesh.geometry.boundingBox) {
+          this.tempBox.copy(chunk.mesh.geometry.boundingBox).translate(chunk.mesh.position);
+          chunk.mesh.visible = this.frustum.intersectsBox(this.tempBox);
+        }
+      }
+      return;
+    }
+    this.lastStreamPos.copy(focusPos);
+
     const centerCX = this.worldToChunkCoord(focusPos.x);
     const centerCZ = this.worldToChunkCoord(focusPos.z);
     const viewRadius = this.quality.viewRadiusChunks;
@@ -203,9 +224,17 @@ export class TerrainChunkManager {
       }
     }
 
-    // Unload out-of-range chunks and their colliders
-    for (const [key, chunk] of Array.from(this.activeChunks.entries())) {
+    // Unload out-of-range chunks and their colliders without allocating Array.from
+    this.unloadKeysScratch.length = 0;
+    for (const key of this.activeChunks.keys()) {
       if (!this.desiredKeysScratch.has(key)) {
+        this.unloadKeysScratch.push(key);
+      }
+    }
+    for (let i = 0; i < this.unloadKeysScratch.length; i++) {
+      const key = this.unloadKeysScratch[i]!;
+      const chunk = this.activeChunks.get(key);
+      if (chunk) {
         chunk.dispose();
         this.activeChunks.delete(key);
         this.collision.removeChunkCollider(key);
@@ -213,11 +242,6 @@ export class TerrainChunkManager {
     }
     this.collision.pruneOutsideRadius(centerCX, centerCZ, colliderRadius);
     this.generator.cancelQueuedExcept(this.desiredKeysScratch);
-
-    // Frustum culling & collider sync for loaded chunks
-    camera.updateMatrixWorld();
-    this.projMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    this.frustum.setFromProjectionMatrix(this.projMatrix);
 
     // Sort closest chunks first for worker priority
     this.desiredListScratch.sort((a, b) => a.distSq - b.distSq);

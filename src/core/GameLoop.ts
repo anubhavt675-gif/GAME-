@@ -18,7 +18,7 @@ export class GameLoop {
   private running = false;
   private paused = false;
   private lastTelemetryEmitMs = 0;
-  private readonly telemetryIntervalMs = 100;
+  private readonly telemetryIntervalMs = 200;
 
   private readonly boundTick = (nowMs: number): void => this.tick(nowMs);
   private readonly boundVisibilityChange = (): void => this.handleVisibilityChange();

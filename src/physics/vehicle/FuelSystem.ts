@@ -6,6 +6,7 @@ export class FuelSystem {
   public liters: number;
   public consumptionEnabled = true;
   private readonly cfg: FuelConfig;
+  private capacityScale = 1;
   private currentRateLph = 0;
 
   constructor(config: FuelConfig) {
@@ -14,11 +15,17 @@ export class FuelSystem {
   }
 
   public getCapacity(): number {
-    return this.cfg.tankLiters;
+    return this.cfg.tankLiters * this.capacityScale;
+  }
+
+  public setCapacityScale(scale: number): void {
+    const prevFrac = this.getFraction();
+    this.capacityScale = Math.max(1, scale);
+    this.liters = clamp(prevFrac * this.getCapacity(), 0, this.getCapacity());
   }
 
   public getFraction(): number {
-    return clamp(this.liters / this.cfg.tankLiters, 0, 1);
+    return clamp(this.liters / this.getCapacity(), 0, 1);
   }
 
   public isLow(): boolean {
@@ -34,11 +41,11 @@ export class FuelSystem {
   }
 
   public refill(): void {
-    this.liters = this.cfg.tankLiters;
+    this.liters = this.getCapacity();
   }
 
   public setLiters(liters: number): void {
-    this.liters = clamp(liters, 0, this.cfg.tankLiters);
+    this.liters = clamp(liters, 0, this.getCapacity());
   }
 
   public update(

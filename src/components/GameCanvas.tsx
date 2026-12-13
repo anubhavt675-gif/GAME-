@@ -1,31 +1,67 @@
 import { memo, useEffect, useRef } from 'react';
 import { GameEngine } from '@core/GameEngine';
+import type { ActiveMissionSnapshot, MissionCompletionSummary } from '@gameplay/missions';
+import type { DialogueEntry } from '@gameplay/story/StoryEventManager';
+import { useCareerStore } from '@stores/useCareerStore';
 import { useGameStore } from '@stores/useGameStore';
 import type { EngineTelemetry } from '@/types/engine';
 
 interface GameCanvasProps {
   onEngineMount: (engine: GameEngine | null) => void;
   onTelemetry: (telemetry: EngineTelemetry) => void;
+  onMissionUpdate: (mission: ActiveMissionSnapshot) => void;
+  onMissionCompleted: (summary: MissionCompletionSummary) => void;
+  onStoryDialogue: (dialogue: DialogueEntry | null) => void;
+  onMissionNotification: (notice: {
+    title: string;
+    body: string;
+    tone?: 'info' | 'success' | 'warning';
+  }) => void;
+  onYardGarageRequested: () => void;
 }
 
 export const GameCanvas = memo(function GameCanvas({
   onEngineMount,
   onTelemetry,
+  onMissionUpdate,
+  onMissionCompleted,
+  onStoryDialogue,
+  onMissionNotification,
+  onYardGarageRequested,
 }: GameCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const onEngineMountRef = useRef(onEngineMount);
   const onTelemetryRef = useRef(onTelemetry);
+  const onMissionUpdateRef = useRef(onMissionUpdate);
+  const onMissionCompletedRef = useRef(onMissionCompleted);
+  const onStoryDialogueRef = useRef(onStoryDialogue);
+  const onMissionNotificationRef = useRef(onMissionNotification);
+  const onYardGarageRequestedRef = useRef(onYardGarageRequested);
 
   useEffect(() => {
     onEngineMountRef.current = onEngineMount;
     onTelemetryRef.current = onTelemetry;
-  }, [onEngineMount, onTelemetry]);
+    onMissionUpdateRef.current = onMissionUpdate;
+    onMissionCompletedRef.current = onMissionCompleted;
+    onStoryDialogueRef.current = onStoryDialogue;
+    onMissionNotificationRef.current = onMissionNotification;
+    onYardGarageRequestedRef.current = onYardGarageRequested;
+  }, [
+    onEngineMount,
+    onTelemetry,
+    onMissionUpdate,
+    onMissionCompleted,
+    onStoryDialogue,
+    onMissionNotification,
+    onYardGarageRequested,
+  ]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
     const initialState = useGameStore.getState();
+    const initialCareer = useCareerStore.getState();
 
     const engine = new GameEngine({
       canvas,
@@ -35,6 +71,7 @@ export const GameCanvas = memo(function GameCanvas({
       audioSettings: initialState.audio,
       keyBindings: initialState.keyBindings,
       showPhysicsDebug: initialState.showPhysicsDebug,
+      showPerfPanel: initialState.showPerfPanel,
       drivingOptions: initialState.drivingOptions,
       cargoPreset: initialState.cargoPreset,
       cameraSettings: initialState.cameraSettings,
@@ -42,6 +79,12 @@ export const GameCanvas = memo(function GameCanvas({
       touchSensitivity: initialState.touchSensitivity,
       weatherPreferences: initialState.weatherPreferences,
       trafficSettings: initialState.trafficSettings,
+      initialContractId: initialCareer.selectedContractId,
+      startWithIntro: initialState.startWithIntro,
+      initialChapter: initialCareer.currentChapter,
+      initialUpgrades: initialCareer.upgrades,
+      initialFuelPct: initialCareer.truckFuelPct,
+      initialConditionPct: initialCareer.truckConditionPct,
       onProgress: (progress) => {
         useGameStore.getState().setLoadingProgress(progress.ratio, progress.label);
       },
@@ -50,6 +93,24 @@ export const GameCanvas = memo(function GameCanvas({
       },
       onTelemetry: (snapshot) => {
         onTelemetryRef.current(snapshot);
+      },
+      onMissionUpdate: (mission) => {
+        onMissionUpdateRef.current(mission);
+      },
+      onMissionCompleted: (summary) => {
+        onMissionCompletedRef.current(summary);
+      },
+      onStoryDialogue: (dlg) => {
+        onStoryDialogueRef.current(dlg);
+      },
+      onMissionNotification: (notice) => {
+        onMissionNotificationRef.current(notice);
+      },
+      onYardGarageRequested: () => {
+        onYardGarageRequestedRef.current();
+      },
+      onPerfPanelToggle: (enabled) => {
+        useGameStore.getState().setShowPerfPanel(enabled);
       },
       onPausedChange: (paused) => {
         useGameStore.getState().setPaused(paused);
@@ -78,6 +139,7 @@ export const GameCanvas = memo(function GameCanvas({
     let prevAudio = initialState.audio;
     let prevBindings = initialState.keyBindings;
     let prevDebug = initialState.showPhysicsDebug;
+    let prevPerf = initialState.showPerfPanel;
     let prevDriving = initialState.drivingOptions;
     let prevCargo = initialState.cargoPreset;
     let prevCamSettings = initialState.cameraSettings;
@@ -107,6 +169,10 @@ export const GameCanvas = memo(function GameCanvas({
       if (state.showPhysicsDebug !== prevDebug) {
         prevDebug = state.showPhysicsDebug;
         engine.setPhysicsDebug(state.showPhysicsDebug);
+      }
+      if (state.showPerfPanel !== prevPerf) {
+        prevPerf = state.showPerfPanel;
+        engine.setPerfDebugEnabled(state.showPerfPanel);
       }
       if (state.drivingOptions !== prevDriving) {
         prevDriving = state.drivingOptions;
@@ -138,8 +204,17 @@ export const GameCanvas = memo(function GameCanvas({
       }
     });
 
+    let prevUpgrades = initialCareer.upgrades;
+    const unsubCareer = useCareerStore.subscribe((career) => {
+      if (career.upgrades !== prevUpgrades) {
+        prevUpgrades = career.upgrades;
+        engine.applyTruckUpgrades(career.upgrades);
+      }
+    });
+
     return () => {
       unsubStore();
+      unsubCareer();
       onEngineMountRef.current(null);
       engine.dispose();
     };

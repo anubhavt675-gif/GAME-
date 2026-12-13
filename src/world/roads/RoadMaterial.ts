@@ -45,11 +45,11 @@ export class RoadMaterial {
       name: 'HimalayanAsphaltPBR',
       map: textures.asphaltAlbedo,
       normalMap: roadQuality.enableNormalMaps ? textures.asphaltNormal : null,
-      normalScale: new THREE.Vector2(0.85, 0.85),
+      normalScale: new THREE.Vector2(1.18, 1.18),
       roughnessMap: textures.asphaltRoughness,
-      roughness: 1.0,
-      metalness: 0.04,
-      envMapIntensity: 0.45,
+      roughness: 0.92,
+      metalness: 0.06,
+      envMapIntensity: 0.72,
       side: THREE.FrontSide,
     });
     const roadWetU = this.roadWetnessUniform;
@@ -87,6 +87,10 @@ float puddleMacro = rNoise(vRoadWorldPos.xz * 0.22);
 float puddleMicro = rNoise(vRoadWorldPos.xz * 0.85 + 7.3);
 float puddleMask = smoothstep(0.46, 0.78, puddleMacro * 0.72 + puddleMicro * 0.28) * uPuddleDetail;
 float wetFactor = clamp(uRoadWetness, 0.0, 1.0);
+// Subtle realistic highway wheel-track darkening & aggregate contrast
+float wheelTrack = exp(-pow((abs(vMapUv.x - 0.5) - 0.24) * 9.0, 2.0));
+float aggVar = (puddleMicro - 0.5) * 0.08;
+diffuseColor.rgb *= (0.94 + aggVar - wheelTrack * 0.09);
 diffuseColor.rgb *= mix(1.0, 0.62 - 0.14 * puddleMask, wetFactor);
 float edgeTrack = smoothstep(0.08, 0.42, abs(vMapUv.x - 0.5) * 2.0);
 float snowPatch = smoothstep(0.28, 0.74, rNoise(vRoadWorldPos.xz * 0.35) * 0.6 + edgeTrack * 0.7);

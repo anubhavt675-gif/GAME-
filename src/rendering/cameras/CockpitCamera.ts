@@ -5,10 +5,13 @@ import type { CameraUpdateContext } from './CameraConfig';
 const MAX_LOOK_YAW_RAD = THREE.MathUtils.degToRad(105);
 const MAX_LOOK_PITCH_RAD = THREE.MathUtils.degToRad(32);
 const MIN_LOOK_PITCH_RAD = THREE.MathUtils.degToRad(-28);
+const BASE_DOWNWARD_PITCH_RAD = THREE.MathUtils.degToRad(-8.5);
 
 /**
- * First-person Right-Hand-Drive cockpit driver camera with natural bounded mouse-look,
- * smooth head inertia, optional subtle diesel/road vibration, and windshield/cabin bounds protection.
+ * Rock-steady First-Person Right-Hand-Drive cockpit driver camera:
+ * - Zero artificial high-frequency shake/vibration
+ * - Ultra-smooth air-ride suspension filtering (eliminates physics-to-render jitter)
+ * - Calibrated 16:9 framing for full windshield, unobstructed gauges, GPS, 3-spoke wheel & mirrors
  */
 export class CockpitCamera {
   private lookYaw = 0;
@@ -16,9 +19,12 @@ export class CockpitCamera {
   private targetLookYaw = 0;
   private targetLookPitch = 0;
   private idleTimerS = 0;
-  private bumpTimeS = 0;
+  private smoothSuspensionY = 0;
+  private smoothLateralX = 0;
+  private smoothSurgeZ = 0;
 
-  private readonly defaultEyeLocal = new THREE.Vector3(0.56, 1.28, -1.98);
+  // Seated RHD eye position in physics-body local space (GLB [0.56, 2.35, -1.82] + visualOffsetY -1.02)
+  private readonly defaultEyeLocal = new THREE.Vector3(0.56, 1.33, -1.82);
   private readonly headOffsetLocal = new THREE.Vector3();
   private readonly worldEye = new THREE.Vector3();
   private readonly lookDirLocal = new THREE.Vector3();
@@ -47,7 +53,7 @@ export class CockpitCamera {
   }
 
   public update(camera: THREE.PerspectiveCamera, ctx: CameraUpdateContext): void {
-    const dt = Math.min(ctx.dt, 0.1);
+    const dt = Math.min(ctx.dt, 0.05);
     const { settings } = ctx;
 
     if (
@@ -64,39 +70,47 @@ export class CockpitCamera {
     this.lookYaw = damp(this.lookYaw, this.targetLookYaw, 14, dt);
     this.lookPitch = damp(this.lookPitch, this.targetLookPitch, 14, dt);
 
-    const baseEye = ctx.anchor ? ctx.anchor.position : this.defaultEyeLocal;
+    const baseEyeX = ctx.anchor ? ctx.anchor.position.x : this.defaultEyeLocal.x;
+    const baseEyeY = ctx.anchor
+      ? clamp(ctx.anchor.position.y + 0.09, 1.31, 1.36)
+      : this.defaultEyeLocal.y;
+    const baseEyeZ = ctx.anchor
+      ? clamp(ctx.anchor.position.z + 0.14, -1.86, -1.78)
+      : this.defaultEyeLocal.z;
 
-    // Head inertia & micro road shake (strictly bounded inside cabin envelope)
-    let lateralSway = 0;
-    let surgeZ = 0;
-    let bumpY = 0;
+    // Silky low-frequency air-ride seat damping ONLY (zero sinusoidal shake or jitter)
     if (settings.headMovement) {
       const steer = clamp(ctx.steerInput ?? 0, -1, 1);
-      const speedNorm = clamp(ctx.speedKmh / 65, 0, 1);
-      lateralSway = clamp(-steer * speedNorm * 0.045, -0.05, 0.05);
-      surgeZ = clamp((ctx.accelLoad ?? 0) * 0.025, -0.03, 0.03);
-    }
-    if (settings.shakeIntensity > 0.01 && ctx.speedKmh > 1.5) {
-      this.bumpTimeS += dt * (8 + ctx.speedKmh * 0.25);
-      bumpY =
-        Math.sin(this.bumpTimeS) * 0.006 * settings.shakeIntensity * clamp(ctx.speedKmh / 45, 0, 1);
+      const speedNorm = clamp(ctx.speedKmh / 80, 0, 1);
+      const targetLat = clamp(-steer * speedNorm * 0.01, -0.012, 0.012);
+      const targetSurge = clamp((ctx.accelLoad ?? 0) * 0.008, -0.008, 0.008);
+      const targetSusp = clamp((ctx.suspensionBump ?? 0) * 0.006, -0.005, 0.005);
+
+      this.smoothLateralX = damp(this.smoothLateralX, targetLat, 4.5, dt);
+      this.smoothSurgeZ = damp(this.smoothSurgeZ, targetSurge, 4.5, dt);
+      this.smoothSuspensionY = damp(this.smoothSuspensionY, targetSusp, 3.8, dt);
+    } else {
+      this.smoothLateralX = damp(this.smoothLateralX, 0, 6, dt);
+      this.smoothSurgeZ = damp(this.smoothSurgeZ, 0, 6, dt);
+      this.smoothSuspensionY = damp(this.smoothSuspensionY, 0, 6, dt);
     }
 
+    // Strict interior cabin bounds prevent clipping through dash, steering wheel, windshield, or roof
     this.headOffsetLocal.set(
-      clamp(baseEye.x + lateralSway, 0.42, 0.72),
-      clamp(baseEye.y + bumpY, 1.16, 1.48),
-      clamp(baseEye.z + surgeZ, -2.28, -1.86),
+      clamp(baseEyeX + this.smoothLateralX, 0.48, 0.66),
+      clamp(baseEyeY + this.smoothSuspensionY, 1.26, 1.44),
+      clamp(baseEyeZ + this.smoothSurgeZ, -1.92, -1.76),
     );
 
     this.worldEye.copy(this.headOffsetLocal).applyQuaternion(ctx.targetQuat).add(ctx.targetPos);
 
-    this.euler.set(this.lookPitch - 0.12, this.lookYaw, 0, 'YXZ');
+    this.euler.set(this.lookPitch + BASE_DOWNWARD_PITCH_RAD, this.lookYaw, 0, 'YXZ');
     this.lookDirLocal.set(0, 0, -24).applyEuler(this.euler).applyQuaternion(ctx.targetQuat);
     this.worldLook.copy(this.worldEye).add(this.lookDirLocal);
 
-    const targetFov = clamp(settings.fov + 12, 60, 88);
+    const targetFov = clamp(settings.fov, 45, 75);
     if (Math.abs(camera.fov - targetFov) > 0.05) {
-      camera.fov = damp(camera.fov, targetFov, 6, dt);
+      camera.fov = damp(camera.fov, targetFov, 8, dt);
       camera.updateProjectionMatrix();
     }
 
