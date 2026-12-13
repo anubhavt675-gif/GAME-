@@ -178,28 +178,23 @@ async function main() {
 
     // 2. Wait for loading overlay to finish and Skip Intro button to appear, then click it
     const skippedIntro = await cdp.evaluate(`(async () => {
-      const deadline = Date.now() + 30000;
+      const deadline = Date.now() + 60000;
       while (Date.now() < deadline) {
         const skip = document.querySelector('[data-testid="skip-intro-btn"]');
         if (skip) {
           skip.click();
+          await new Promise((r) => setTimeout(r, 400));
           return 'clicked-skip';
-        }
-        // If intro was already skipped / no intro shown and canvas is visible without loading overlay
-        const canvas = document.querySelector('canvas');
-        const loading = document.querySelector('.loading-overlay');
-        if (canvas && !loading && Date.now() > deadline - 20000) {
-          return 'canvas-ready';
         }
         await new Promise((r) => setTimeout(r, 250));
       }
       return 'timeout';
     })()`);
 
-    // 3. Wait 5 seconds for all async yard GLBs & PBR textures to finish loading and GPU upload
-    await sleep(5000);
+    // 3. Wait 5.5 seconds for async yard GLBs, PBR textures & WebGPU vs WebGL2 benchmark to settle
+    await sleep(5500);
 
-    // 4. Measure real FPS over 3.0 seconds via requestAnimationFrame & inspect WebGL GPU info
+    // 4. Measure real FPS over 3.0 seconds via requestAnimationFrame & read engine rendering stats
     const perf = await cdp.evaluate(`(async () => {
       let rendererStr = 'unknown';
       try {
@@ -233,19 +228,52 @@ async function main() {
       const p1AvgMs = sortedDesc.slice(0, p1Count).reduce((a, b) => a + b, 0) / p1Count;
       const p1LowFps = p1AvgMs > 0 ? 1000 / p1AvgMs : 0;
 
+      const m = globalThis.__HTS_METRICS__ || null;
+      const engineStats = m ? {
+        drawCalls: m.drawCalls,
+        triangles: m.triangles,
+        loadedTextures: m.loadedTextures,
+        loadedGeometries: m.loadedGeometries,
+        qualityPreset: m.qualityPreset,
+        graphicsTier: m.graphicsTier,
+        renderScale: m.renderScale,
+        renderWidth: m.renderWidth,
+        renderHeight: m.renderHeight,
+        rendererType: m.rendererType,
+        webgpuSupported: m.webgpuSupported,
+        webgpuBenchmarkSummary: m.webgpuBenchmarkSummary ?? null,
+        webgpuAvgMs: m.webgpuAvgMs ?? null,
+        webgl2AvgMs: m.webgl2AvgMs ?? null,
+        postFxMode: m.postFxMode,
+        hdriActive: m.hdriActive,
+        vegetationInstances: m.vegetationInstances,
+      } : null;
+
       return {
         renderer: rendererStr,
         samples: valid.length,
         avgFrameMs: Number(avgFrameMs.toFixed(2)),
         avgFps: Number(avgFps.toFixed(1)),
         p1LowFps: Number(p1LowFps.toFixed(1)),
+        engineStats,
       };
     })()`);
 
-    // 5. Capture crisp 1280x720 screenshot
+    // 5. Capture crisp 1280x720 screenshot BEFORE invoking on-demand WebGPU benchmark
     const shot = await cdp.send('Page.captureScreenshot', { format: 'png' });
     fs.mkdirSync(path.dirname(OUT_PNG), { recursive: true });
     fs.writeFileSync(OUT_PNG, Buffer.from(shot.data, 'base64'));
+
+    // 6. Run on-demand Three.js WebGPURenderer vs WebGL2 benchmark cleanly after gameplay capture
+    const webgpuBenchmark = await cdp.evaluate(`(async () => {
+      if (typeof globalThis.__TLH_RUN_GPU_BENCHMARK__ === 'function') {
+        return await globalThis.__TLH_RUN_GPU_BENCHMARK__();
+      }
+      return null;
+    })()`);
+    if (webgpuBenchmark && perf) {
+      perf.webgpuBenchmark = webgpuBenchmark;
+    }
 
     const uniqueGlbs = [...new Set(assetResponses.filter((a) => a.url.endsWith('.glb') && a.status === 200).map((a) => a.url))].sort();
     const uniqueWebps = [...new Set(assetResponses.filter((a) => a.url.endsWith('.webp') && a.status === 200).map((a) => a.url))].sort();

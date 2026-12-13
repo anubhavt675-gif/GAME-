@@ -37,6 +37,10 @@ import { LightingManager } from '@rendering/LightingManager';
 import { PostProcessing } from '@rendering/PostProcessing';
 import { Renderer } from '@rendering/Renderer';
 import { SceneManager } from '@rendering/SceneManager';
+import {
+  runWebGpuVsWebGl2Benchmark,
+  type WebGpuBenchmarkResult,
+} from '@rendering/WebGpuBenchmark';
 import type {
   AudioSettings,
   CameraMode,
@@ -171,6 +175,7 @@ export class GameEngine {
   private cameraSettings: CameraSettings;
   private mirrorSettings: MirrorSettings;
   private hdriActive = false;
+  private webgpuBenchmark: WebGpuBenchmarkResult | null = null;
 
   private renderer: Renderer | null = null;
   private lightingManager: LightingManager | null = null;
@@ -1044,6 +1049,23 @@ export class GameEngine {
     });
 
     this.gameLoop.start();
+
+    // Expose on-demand WebGPURenderer vs WebGL2 benchmark (never competes with live gameplay boot)
+    if (typeof globalThis !== 'undefined') {
+      (
+        globalThis as typeof globalThis & {
+          __TLH_RUN_GPU_BENCHMARK__?: () => Promise<WebGpuBenchmarkResult>;
+        }
+      ).__TLH_RUN_GPU_BENCHMARK__ = () => this.runGpuBenchmark();
+    }
+  }
+
+  public async runGpuBenchmark(): Promise<WebGpuBenchmarkResult> {
+    const result = await runWebGpuVsWebGl2Benchmark();
+    if (!this.disposed) {
+      this.webgpuBenchmark = result;
+    }
+    return result;
   }
 
   public pause(reason: 'user' | 'visibility' | 'context_lost' = 'user'): void {
@@ -1763,6 +1785,11 @@ export class GameEngine {
       this.telemetrySnapshot.rendererType = rInfo.api;
       this.telemetrySnapshot.gpuRendererName = rInfo.gpuName;
       this.telemetrySnapshot.webgpuSupported = rInfo.webgpuSupported;
+      if (this.webgpuBenchmark) {
+        this.telemetrySnapshot.webgpuBenchmarkSummary = this.webgpuBenchmark.summary;
+        this.telemetrySnapshot.webgpuAvgMs = this.webgpuBenchmark.webgpuAvgMs;
+        this.telemetrySnapshot.webgl2AvgMs = this.webgpuBenchmark.webgl2AvgMs;
+      }
     }
     if (this.sceneManager && this.perfDebugEnabled) {
       let objCount = 0;
@@ -1890,9 +1917,13 @@ export class GameEngine {
     this.renderer?.dispose();
     this.renderer = null;
     this.eventBus.clear();
-    const g = globalThis as typeof globalThis & { __HTS_ENGINE__?: GameEngine };
+    const g = globalThis as typeof globalThis & {
+      __HTS_ENGINE__?: GameEngine;
+      __TLH_RUN_GPU_BENCHMARK__?: () => Promise<WebGpuBenchmarkResult>;
+    };
     if (g.__HTS_ENGINE__ === this) {
       delete g.__HTS_ENGINE__;
+      delete g.__TLH_RUN_GPU_BENCHMARK__;
     }
   }
 }

@@ -69,6 +69,9 @@ export interface EngineTelemetry {
   rendererType: string;
   gpuRendererName: string;
   webgpuSupported: boolean;
+  webgpuBenchmarkSummary?: string;
+  webgpuAvgMs?: number | null;
+  webgl2AvgMs?: number | null;
   loadedTextures: number;
   loadedGeometries: number;
   physicsStatus: PhysicsStatus;

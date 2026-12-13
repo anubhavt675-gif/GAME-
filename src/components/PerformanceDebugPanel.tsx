@@ -61,6 +61,18 @@ export const PerformanceDebugPanel = memo(function PerformanceDebugPanel({
             {telemetry.webgpuSupported ? ' (WebGPU ready)' : ''}
           </strong>
         </div>
+        {telemetry.webgpuBenchmarkSummary && (
+          <div className="perf-debug-row" title={telemetry.webgpuBenchmarkSummary}>
+            <span>GPU Benchmark</span>
+            <strong>{telemetry.webgpuBenchmarkSummary}</strong>
+          </div>
+        )}
+        <div className="perf-debug-row">
+          <span>Post-FX / HDRI</span>
+          <strong>
+            {telemetry.postFxMode} · {telemetry.hdriActive ? 'HDRI ON' : 'Proc Sky'}
+          </strong>
+        </div>
         <div className="perf-debug-row" title={telemetry.gpuRendererName}>
           <span>Active GPU</span>
           <strong>{gpuShort}</strong>

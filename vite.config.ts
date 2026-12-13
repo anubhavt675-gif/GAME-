@@ -42,6 +42,12 @@ export default defineConfig({
       output: {
         manualChunks(id: string): string | undefined {
           const normalized = id.replace(/\\/g, '/');
+          if (
+            normalized.includes('node_modules/three/build/three.webgpu') ||
+            normalized.includes('node_modules/three/build/three.tsl')
+          ) {
+            return 'vendor-three-webgpu';
+          }
           if (normalized.includes('node_modules/three/')) {
             return 'vendor-three';
           }

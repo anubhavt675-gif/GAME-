@@ -159,6 +159,70 @@ export class SharmaTransportYard {
         const nativeD = Math.max(0.05, size.z);
         const nativeMinY = box.min.y;
 
+        // Collect static child meshes so repeated placements (>=2) batch into GPU InstancedMesh!
+        const templateMeshes: THREE.Mesh[] = [];
+        let hasSkinned = false;
+        template.traverse((child) => {
+          if ((child as THREE.SkinnedMesh).isSkinnedMesh) hasSkinned = true;
+          if ((child as THREE.Mesh).isMesh) {
+            templateMeshes.push(child as THREE.Mesh);
+          }
+        });
+
+        if (placements.length >= 2 && templateMeshes.length > 0 && !hasSkinned) {
+          const instGroup = new THREE.Group();
+          const pivotMat = new THREE.Matrix4();
+          const normMat = new THREE.Matrix4();
+          const finalMat = new THREE.Matrix4();
+          const posVec = new THREE.Vector3();
+          const quat = new THREE.Quaternion();
+          const euler = new THREE.Euler();
+          const oneVec = new THREE.Vector3(1, 1, 1);
+          const scaleVec = new THREE.Vector3();
+          const offsetVec = new THREE.Vector3();
+          const identQuat = new THREE.Quaternion();
+
+          for (const srcMesh of templateMeshes) {
+            const instMesh = new THREE.InstancedMesh(
+              srcMesh.geometry,
+              srcMesh.material,
+              placements.length,
+            );
+            instMesh.castShadow = castShadows;
+            instMesh.receiveShadow = true;
+
+            for (let i = 0; i < placements.length; i++) {
+              const p = placements[i]!;
+              euler.set(p.rotX ?? 0, p.rotY ?? 0, p.rotZ ?? 0);
+              quat.setFromEuler(euler);
+              posVec.set(p.x, p.y, p.z);
+              pivotMat.compose(posVec, quat, oneVec);
+
+              if (p.targetSize) {
+                const sx = p.targetSize[0] / nativeW;
+                const sy = p.targetSize[1] / nativeH;
+                const sz = p.targetSize[2] / nativeD;
+                scaleVec.set(sx, sy, sz);
+                offsetVec.set(-center.x * sx, -nativeMinY * sy, -center.z * sz);
+              } else {
+                const s = (p.targetHeight ?? nativeH) / nativeH;
+                scaleVec.set(s, s, s);
+                offsetVec.set(-center.x * s, -nativeMinY * s, -center.z * s);
+              }
+              normMat.compose(offsetVec, identQuat, scaleVec);
+
+              finalMat.copy(pivotMat).multiply(normMat).multiply(srcMesh.matrixWorld);
+              instMesh.setMatrixAt(i, finalMat);
+            }
+            instMesh.instanceMatrix.needsUpdate = true;
+            instMesh.computeBoundingSphere();
+            instGroup.add(instMesh);
+          }
+
+          parent.add(instGroup);
+          return;
+        }
+
         for (const p of placements) {
           const pivot = new THREE.Group();
           pivot.position.set(p.x, p.y, p.z);
@@ -297,12 +361,12 @@ export class SharmaTransportYard {
     const concreteMat = new THREE.MeshStandardMaterial({
       map: concretePbr.albedo,
       normalMap: concretePbr.normal,
-      normalScale: new THREE.Vector2(0.95, 0.95),
+      normalScale: new THREE.Vector2(0.9, 0.9),
       aoMap: concretePbr.arm,
-      aoMapIntensity: 0.45,
+      aoMapIntensity: 0.3,
       roughnessMap: concretePbr.arm,
-      color: 0xdde2e7,
-      roughness: 0.92,
+      color: 0xebeff3,
+      roughness: 0.88,
       metalness: 0.02,
     });
     const concreteCapMat = new THREE.MeshStandardMaterial({
@@ -338,33 +402,33 @@ export class SharmaTransportYard {
       normalMap: metalPlatePbr.normal,
       normalScale: new THREE.Vector2(0.85, 0.85),
       aoMap: metalPlatePbr.arm,
-      aoMapIntensity: 0.35,
+      aoMapIntensity: 0.25,
       roughnessMap: metalPlatePbr.arm,
-      color: 0xff6d24,
-      roughness: 0.56,
-      metalness: 0.16,
+      color: 0xff752b,
+      roughness: 0.52,
+      metalness: 0.12,
     });
     const corrugatedWallMat = new THREE.MeshStandardMaterial({
       map: corrPbr.albedo,
       normalMap: corrPbr.normal,
       normalScale: new THREE.Vector2(1.25, 1.25),
       aoMap: corrPbr.arm,
-      aoMapIntensity: 0.5,
+      aoMapIntensity: 0.35,
       roughnessMap: corrPbr.arm,
-      color: 0xd6dde5,
-      roughness: 0.72,
-      metalness: 0.28,
+      color: 0xe6ecf2,
+      roughness: 0.68,
+      metalness: 0.18,
     });
     const gableWallMat = new THREE.MeshStandardMaterial({
       map: corrPbr.albedo,
       normalMap: corrPbr.normal,
       normalScale: new THREE.Vector2(1.15, 1.15),
       aoMap: corrPbr.arm,
-      aoMapIntensity: 0.5,
+      aoMapIntensity: 0.35,
       roughnessMap: corrPbr.arm,
-      color: 0xcfd7e0,
-      roughness: 0.74,
-      metalness: 0.28,
+      color: 0xe0e6ee,
+      roughness: 0.7,
+      metalness: 0.18,
       side: THREE.DoubleSide,
     });
     const roofDarkSteelMat = new THREE.MeshStandardMaterial({
@@ -549,7 +613,7 @@ export class SharmaTransportYard {
       '/models/buildings/utility_box_01.glb',
       officeGroup,
       [{ x: 2.3, y: 1.35, z: -4.42, rotY: Math.PI, targetHeight: 0.72 }],
-      castShadows,
+      false,
     );
 
     // Side recessed steel entry door with concrete step & awning (facing -Z toward garage)
@@ -788,7 +852,7 @@ export class SharmaTransportYard {
         { x: -0.7, y: 0.06, z: -4.8, rotY: 0.42, targetHeight: 1.05 },
         { x: 1.2, y: 0.06, z: -7.1, rotY: -0.25, targetHeight: 0.95 },
       ],
-      castShadows,
+      false,
     );
     this.placeGlbInstances(
       resourceManager,
@@ -800,24 +864,30 @@ export class SharmaTransportYard {
         { x: -0.2, y: 0.88, z: -2.1, rotY: 0.55, targetHeight: 0.68 },
         { x: 1.4, y: 0.06, z: -0.6, rotY: 0.15, targetHeight: 0.78 },
       ],
-      castShadows,
+      false,
     );
     this.placeGlbInstances(
       resourceManager,
       '/models/warehouses/hand_truck.glb',
       hallGroup,
       [{ x: 2.6, y: 0.06, z: 1.4, rotY: -0.85, targetHeight: 1.35 }],
-      castShadows,
+      false,
     );
 
-    // Yellow steel safety bollards guarding the open loading bay jambs
+    // Yellow steel safety bollards guarding the open loading bay jambs (GPU InstancedMesh)
     const bollardGeo = new THREE.CylinderGeometry(0.11, 0.11, 1.05, 10);
-    for (const bz of [-8.8, 2.7]) {
-      const bollard = new THREE.Mesh(bollardGeo, yellowSafetyMat);
-      bollard.position.set(hallW * 0.5 + 0.45, 0.53, bz);
-      bollard.castShadow = castShadows;
-      hallGroup.add(bollard);
-    }
+    const bollardZs = [-8.8, 2.7];
+    const bollardInst = new THREE.InstancedMesh(bollardGeo, yellowSafetyMat, bollardZs.length);
+    bollardInst.castShadow = castShadows;
+    bollardInst.receiveShadow = true;
+    const dummyBollard = new THREE.Object3D();
+    bollardZs.forEach((bz, idx) => {
+      dummyBollard.position.set(hallW * 0.5 + 0.45, 0.53, bz);
+      dummyBollard.updateMatrix();
+      bollardInst.setMatrixAt(idx, dummyBollard.matrix);
+    });
+    bollardInst.instanceMatrix.needsUpdate = true;
+    hallGroup.add(bollardInst);
 
     // REAL 3D CC0 GLB Rolling Shutter Door for SHARMA GARAGE (proud of garage wall face)
     this.placeGlbInstances(
@@ -862,14 +932,14 @@ export class SharmaTransportYard {
       '/models/garages/korean_fire_extinguisher_01.glb',
       hallGroup,
       [{ x: hallW * 0.5 + 0.34, y: 0.0, z: 4.3, rotY: Math.PI * 0.5, targetHeight: 0.72 }],
-      castShadows,
+      false,
     );
     this.placeGlbInstances(
       resourceManager,
       '/models/buildings/utility_box_01.glb',
       hallGroup,
       [{ x: hallW * 0.5 + 0.22, y: 1.55, z: 3.55, rotY: Math.PI * 0.5, targetHeight: 0.74 }],
-      castShadows,
+      false,
     );
 
     this.group.add(hallGroup);
@@ -974,7 +1044,7 @@ export class SharmaTransportYard {
         { x: -2.8, y: 7.22, z: 0.42, rotY: 0, targetHeight: 0.62 },
         { x: 2.8, y: 7.22, z: 0.42, rotY: 0, targetHeight: 0.62 },
       ],
-      castShadows,
+      false,
     );
 
     // REAL 3D CC0 GLB CCTV Security Cameras on Gateway Pier & Guard Cabin
@@ -986,7 +1056,7 @@ export class SharmaTransportYard {
         { x: -4.2, y: 4.8, z: 0.55, rotY: 0.45, targetHeight: 0.38 },
         { x: 4.2, y: 4.8, z: 0.55, rotY: -0.45, targetHeight: 0.38 },
       ],
-      castShadows,
+      false,
     );
 
     // Security Guard Cabin nestled beside the left orange gate pier
@@ -1079,16 +1149,26 @@ export class SharmaTransportYard {
 
     const wallPillarGeo = new THREE.BoxGeometry(0.56, 1.85, 0.56);
     const pillarCapGeo = new THREE.BoxGeometry(0.68, 0.12, 0.68);
+    const pillarZs: number[] = [];
     for (let pz = 6.5; pz <= 35.0; pz += 5.7) {
-      const pil = new THREE.Mesh(wallPillarGeo, concreteCapMat);
-      pil.position.set(-6.0, surfaceY + 0.92, pz);
-      pil.castShadow = castShadows;
-      pil.receiveShadow = true;
-      this.group.add(pil);
-      const pcap = new THREE.Mesh(pillarCapGeo, concreteCapMat);
-      pcap.position.set(-6.0, surfaceY + 1.9, pz);
-      this.group.add(pcap);
+      pillarZs.push(pz);
     }
+    const pillarInst = new THREE.InstancedMesh(wallPillarGeo, concreteCapMat, pillarZs.length);
+    pillarInst.castShadow = castShadows;
+    pillarInst.receiveShadow = true;
+    const capInst = new THREE.InstancedMesh(pillarCapGeo, concreteCapMat, pillarZs.length);
+    const dummyPillar = new THREE.Object3D();
+    pillarZs.forEach((pz, idx) => {
+      dummyPillar.position.set(-6.0, surfaceY + 0.92, pz);
+      dummyPillar.updateMatrix();
+      pillarInst.setMatrixAt(idx, dummyPillar.matrix);
+      dummyPillar.position.set(-6.0, surfaceY + 1.9, pz);
+      dummyPillar.updateMatrix();
+      capInst.setMatrixAt(idx, dummyPillar.matrix);
+    });
+    pillarInst.instanceMatrix.needsUpdate = true;
+    capInst.instanceMatrix.needsUpdate = true;
+    this.group.add(pillarInst, capInst);
     this.staticColliders.push({
       tag: 'yard-east-wall',
       position: [-6.0, y + 0.8, 20.5],
@@ -1144,14 +1224,14 @@ export class SharmaTransportYard {
       '/models/vegetation/shrub_02.glb',
       hedgeGroup,
       shrub02Placements,
-      castShadows,
+      false,
     );
     this.placeGlbInstances(
       resourceManager,
       '/models/environment/alpine_bush_01.glb',
       hedgeGroup,
       alpineBushPlacements,
-      castShadows,
+      false,
     );
 
     // ==================== 6. NEARBY ROADSIDE DHABA ACROSS HIGHWAY ====================
